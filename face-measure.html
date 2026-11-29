@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Face Measure + Profiles</title>
+<style>
+  :root{color-scheme:dark light}
+  body{font-family:system-ui,sans-serif;max-width:900px;margin:0 auto;padding:16px;line-height:1.4}
+  h1{font-size:20px;margin:0 0 4px}
+  h2{font-size:16px;margin:18px 0 6px}
+  .note{font-size:13px;opacity:.75;margin:4px 0 12px}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+  .bar input[type=text]{flex:1;min-width:160px;padding:8px}
+  button,select{padding:8px 12px}
+  #dz{border:2px dashed #8888;border-radius:12px;padding:28px 16px;text-align:center;margin-bottom:12px;cursor:pointer;display:flex;flex-direction:column;gap:8px;align-items:center;outline:none}
+  #dz .big{font-size:17px;font-weight:600}
+  #dz.over,#dz:focus{border-color:#00b4d8;background:#00b4d822}
+  #stage{position:relative;display:none;max-width:100%;background:#000}
+  #stage img,#stage video{display:none;width:100%;height:auto}
+  #cv{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+  #status{font-size:13px;margin:8px 0;min-height:18px}
+  #desc,#prof{border:1px solid #8886;border-radius:10px;padding:12px 14px;margin-top:10px}
+  #desc{display:none}
+  #desc h2,#prof h3{font-size:15px;margin:0 0 6px}
+  #desc li,#prof li{margin:3px 0}
+  .sum{font-size:15px;margin-bottom:8px}
+  table{border-collapse:collapse;width:100%;margin-top:10px;font-size:14px}
+  th,td{border-bottom:1px solid #8884;padding:6px 8px;text-align:left}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+  tr.sec td{font-weight:600;background:#8882}
+  .warn{color:#e8a200}
+  #acc{display:none;border:1px solid #8886;border-radius:10px;padding:12px 14px;margin-top:10px}
+  #acc li{margin:3px 0}
+  .thumbs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .th{position:relative}
+  .th img{height:64px;border-radius:6px;display:block}
+  .th.off img{opacity:.35}
+  .th button{position:absolute;top:-6px;right:-6px;padding:0 6px;border-radius:50%;line-height:18px;font-size:12px}
+  .th small{max-width:calc(100% - 6px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;position:absolute;bottom:2px;left:3px;font-size:10px;background:#000a;color:#fff;padding:0 3px;border-radius:3px}
+</style>
+</head>
+<body>
+<h1>Face Measure + Profiles</h1>
+<p class="note">Runs fully in your browser. Nothing is uploaded; profiles are saved only on this device. It measures face geometry only and never identifies anyone. Use it on people who know and are fine with it.</p>
+
+<div id="dz" tabindex="0">
+  <div class="big">Drop an image, GIF or video here</div>
+  <div>or click to choose a file, or press <b>Ctrl/Cmd+V</b> to paste a copied image</div>
+  <button id="pasteBtn" type="button">Paste from clipboard</button>
+  <input type="file" id="file" accept="image/*,video/*" hidden>
+</div>
+<div class="bar">
+  <input type="text" id="url" placeholder="…or paste a direct link to an image / gif / video, then Load">
+  <button id="load">Load</button>
+</div>
+
+<div id="status">Loading model…</div>
+<div class="bar" id="faceBar" style="display:none">
+  <label>Face: <select id="faceSel"></select></label>
+</div>
+
+<div id="stage">
+  <img id="img" alt="">
+  <video id="vid" controls loop muted playsinline></video>
+  <canvas id="cv"></canvas>
+</div>
+
+<div class="bar" style="margin-top:10px">
+  <label>Profile: <select id="profSel"></select></label>
+  <input type="text" id="newName" placeholder="New profile name">
+  <button id="newBtn" type="button">Create</button>
+  <button id="addBtn" type="button"><b>Add this face to profile</b></button>
+</div>
+<div class="bar">
+  <button id="accBtn" type="button">Check accessories (shades, earrings, nose ring, bindi, hat, mask, beard)</button>
+</div>
+<div id="acc"></div>
+<p class="note">For video, pause on a good frame first, then add it. Add 5+ photos in different light and angles for a reliable profile. Press Check accessories before adding if you want the profile to track accessories too.</p>
+
+<div id="desc"></div>
+<div id="pose" class="note"></div>
+<div id="warn" class="note warn"></div>
+<table id="tbl"></table>
+
+<h2>Profile report</h2>
+<div id="prof"></div>
+<div class="bar" style="margin-top:10px">
+  <button id="expBtn" type="button">Export all profiles</button>
+  <button id="impBtn" type="button">Import file</button>
+  <input type="file" id="impFile" accept="application/json" hidden>
+  <button id="delProf" type="button">Delete this profile</button>
+</div>
+
+<p class="note">Limits: the face mesh has no true hairline or neck points, so forehead height and neck can't be judged. Straight-on, level, well-lit photos give the most accurate numbers. Percentages are relative to face width, so image size doesn't matter. Mouth and eye numbers change with expression, so they will vary between photos of the same person.</p>
+
+<script type="module">
+import {FaceLandmarker, FilesetResolver} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+const WASM  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const img = $('img'), vid = $('vid'), cv = $('cv'), ctx = cv.getContext('2d');
+let lm = null, running = false, lastFaces = [], lastRes = null, curMode = 'IMAGE', lastTs = 0, cur = null;
+const setStatus = t => $('status').textContent = t;
+
+async function init(){
+  try{
+    const fs = await FilesetResolver.forVisionTasks(WASM);
+    lm = await FaceLandmarker.createFromOptions(fs, {
+      baseOptions:{modelAssetPath:MODEL}, runningMode:'IMAGE', numFaces:5,
+      outputFaceBlendshapes:true, outputFacialTransformationMatrixes:true
+    });
+    setStatus('Ready. Upload, paste, or load a link.');
+  }catch(e){ setStatus('Could not load the face model (needs internet): ' + e.message); }
+}
+init();
+
+// ---------- measurement ----------
+const P = {};
+const pt = i => P[i];
+const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
+const mid = (a,b) => ({x:(a.x+b.x)/2, y:(a.y+b.y)/2});
+const D = (a,b) => dist(pt(a), pt(b));
+
+function poseFrom(m){
+  if(!m || !m.data) return null;
+  const d = m.data, deg = 180/Math.PI;
+  const col = c => { const x=d[c*4], y=d[c*4+1], z=d[c*4+2], l=Math.hypot(x,y,z)||1; return [x/l,y/l,z/l]; };
+  const C = [col(0), col(1), col(2)];
+  const R = (r,c) => C[c][r];
+  return {
+    yaw: Math.atan2(R(0,2), R(2,2))*deg,
+    pitch: Math.asin(Math.max(-1, Math.min(1, -R(1,2))))*deg,
+    roll: Math.atan2(R(1,0), R(1,1))*deg
+  };
+}
+
+function exprFrom(cats){
+  if(!cats) return null;
+  const s = {}; for(const c of cats) s[c.categoryName] = c.score;
+  const g = k => s[k] || 0, avg = (a,b) => (g(a)+g(b))/2;
+  const tags = [];
+  if(avg('mouthSmileLeft','mouthSmileRight') > 0.3) tags.push('smiling');
+  if(g('jawOpen') > 0.2) tags.push('mouth open');
+  if(g('browInnerUp') > 0.35 || avg('browOuterUpLeft','browOuterUpRight') > 0.35) tags.push('brows raised');
+  if(avg('browDownLeft','browDownRight') > 0.5) tags.push('frowning');
+  if(avg('eyeBlinkLeft','eyeBlinkRight') > 0.35) tags.push('eyes closing');
+  else if(avg('eyeSquintLeft','eyeSquintRight') > 0.5) tags.push('squinting');
+  if(g('mouthPucker') > 0.4 || avg('mouthPressLeft','mouthPressRight') > 0.5) tags.push('lips pursed');
+  return {tags};
+}
+
+function measure(face, w, h, extra){
+  face.forEach((p,i)=>{P[i]={x:p.x*w,y:p.y*h}});
+  const faceW = D(234,454);
+  const pupils = mid(pt(468), pt(473));
+  const rows = [];
+  const add = (name,a,b)=>{ const d = dist(a,b); rows.push({name, d, pct:d/faceW*100, a, b}); };
+  const sec = name => rows.push({sec:name});
+
+  sec('Eyes');
+  add('Pupil to pupil', pt(468), pt(473));
+  add('Inner corner to inner corner', pt(133), pt(362));
+  add('Outer corner to outer corner', pt(33), pt(263));
+  add('Right-side eye width', pt(33), pt(133));
+  add('Left-side eye width', pt(362), pt(263));
+  sec('Nose');
+  add('Nose width (nostril wings)', pt(129), pt(358));
+  add('Nose length (bridge to base)', pt(168), pt(2));
+  add('Eye line to nose tip', pupils, pt(1));
+  sec('Lips and mouth');
+  add('Mouth width', pt(61), pt(291));
+  add('Upper lip height', pt(0), pt(13));
+  add('Lower lip height', pt(14), pt(17));
+  add('Nose base to upper lip', pt(2), pt(0));
+  add('Lower lip to chin', pt(17), pt(152));
+  sec('Face');
+  add('Forehead top to brow centre (approx.)', pt(10), pt(9));
+  add('Brow centre to nose base', pt(9), pt(2));
+  add('Nose base to chin', pt(2), pt(152));
+  add('Face height (forehead top to chin)', pt(10), pt(152));
+  add('Face width (cheekbones)', pt(234), pt(454));
+  add('Jaw width', pt(172), pt(397));
+
+  const fh = D(10,152);
+  const t2 = D(9,2), t3 = D(2,152);
+
+  // pose and expression
+  const yawPos = (pt(1).x - pt(234).x) / (pt(454).x - pt(234).x);
+  const roll = Math.atan2(pt(263).y - pt(33).y, pt(263).x - pt(33).x) * 180/Math.PI;
+  const pose = poseFrom(extra && extra.matrix);
+  const expr = exprFrom(extra && extra.blend);
+  const why = [], warn = [];
+  let turned, poseText;
+  if(pose){
+    const yw = Math.abs(pose.yaw), pi = Math.abs(pose.pitch), rl = Math.abs(pose.roll);
+    turned = yw > 10;
+    if(yw > 10){ why.push('turned'); warn.push(`Head is turned about ${yw.toFixed(0)}°, so widths and spacing will be off.`); }
+    if(pi > 10){ why.push('chin up/down'); warn.push(`Chin is raised or lowered about ${pi.toFixed(0)}°, which distorts nose length and vertical spacing.`); }
+    if(rl > 6){ why.push('tilted'); warn.push(`Head is tilted about ${rl.toFixed(0)}°.`); }
+    poseText = `Pose: turned ${yw.toFixed(0)}°, up/down ${pi.toFixed(0)}°, tilt ${rl.toFixed(0)}°`;
+  } else {
+    turned = yawPos < .4 || yawPos > .6;
+    if(turned){ why.push('turned'); warn.push('Face is turned sideways, so widths and spacing will be off.'); }
+    if(Math.abs(roll) > 8){ why.push('tilted'); warn.push('Head is tilted ' + roll.toFixed(0) + '°.'); }
+    poseText = 'Pose: estimated from landmarks only (up/down not checked)';
+  }
+  if(expr){
+    poseText += ' · Expression: ' + (expr.tags.join(', ') || 'neutral');
+    if(expr.tags.length){ why.push(...expr.tags); warn.push('Expression (' + expr.tags.join(', ') + ') changes the mouth and eye numbers.'); }
+  }
+
+  // numeric vector
+  const rr = -roll*Math.PI/180;
+  const rot = p => ({x:p.x*Math.cos(rr)-p.y*Math.sin(rr), y:p.x*Math.sin(rr)+p.y*Math.cos(rr)});
+  const ewR = D(33,133), ewL = D(362,263), ew = (ewR+ewL)/2;
+  const up = D(0,13), lo = D(14,17);
+  let asym = 0;
+  for(const [c,l,r] of [[1,33,263],[1,61,291],[1,234,454],[1,172,397]]){
+    const a = D(c,l), b = D(c,r); asym += Math.abs(a-b)/((a+b)/2);
+  }
+  const r = {
+    hw: fh/faceW,
+    jawR: D(172,397)/faceW,
+    spacing: D(133,362)/ew,
+    eyeSize: ew/faceW,
+    tilt: ((rot(pt(133)).y - rot(pt(33)).y)/ewR + (rot(pt(362)).y - rot(pt(263)).y)/ewL)/2,
+    nr: D(129,358)/D(133,362),
+    ml: t2/t3,
+    mr: D(61,291)/D(129,358),
+    full: (up+lo)/D(61,291),
+    lr: lo/Math.max(up,0.001),
+    asym: asym/4*100
+  };
+  const p = {};
+  for(const row of rows) if(!row.sec) p[row.name] = row.pct;
+
+  return {rows, warn, why, poseText, ok: why.length === 0, vec:{p, r}, desc: describe(r, turned)};
+}
+
+// ---------- plain-language description (works on one photo or a profile average) ----------
+function describe(r, turned){
+  const items = [], bits = [];
+  let shape, short;
+  if(r.hw >= 1.30){ shape = 'long (oblong)'; short = 'long'; }
+  else if(r.hw >= 1.10){
+    if(r.jawR < 0.72){ shape = 'oval, tapering to a narrower chin (heart-like)'; short = 'oval-to-heart-shaped'; }
+    else { shape = 'oval'; short = 'oval'; }
+  } else if(r.jawR > 0.85){ shape = 'broad with a strong jaw (square-like)'; short = 'broad, square-jawed'; }
+  else { shape = 'broad and rounded'; short = 'broad, rounded'; }
+  items.push(['Face shape (approx.)', shape]); bits.push(short + ' face');
+
+  const spacingTxt = r.spacing < 0.85 ? 'close-set' : r.spacing > 1.15 ? 'wide-set' : 'average spacing';
+  const sizeTxt = r.eyeSize < 0.17 ? 'smaller' : r.eyeSize > 0.23 ? 'larger' : 'medium-sized';
+  const tiltTxt = r.tilt > 0.10 ? 'upturned (outer corners higher)' : r.tilt < -0.03 ? 'downturned (outer corners lower)' : 'level';
+  items.push(['Eyes', `${sizeTxt}, ${spacingTxt}, ${tiltTxt}`]);
+  bits.push(`${spacingTxt === 'average spacing' ? '' : spacingTxt + ' '}${sizeTxt} eyes`.trim());
+
+  const nwTxt = r.nr < 0.9 ? 'narrow' : r.nr > 1.1 ? 'wide' : 'average-width';
+  items.push(['Nose', `${nwTxt} (width compared with the gap between the eyes)`]);
+  bits.push(`${nwTxt} nose`);
+
+  const mTxt = r.mr < 1.3 ? 'small' : r.mr > 1.7 ? 'wide' : 'average-width';
+  const fTxt = r.full < 0.28 ? 'thin lips' : r.full > 0.45 ? 'full lips' : 'medium lips';
+  const balTxt = r.lr > 2.0 ? ', lower lip much fuller than the upper' : r.lr < 0.9 ? ', upper lip fuller than the lower' : '';
+  items.push(['Mouth', `${mTxt} mouth, ${fTxt}${balTxt}`]);
+  bits.push(fTxt);
+
+  items.push(['Midface vs lower face', r.ml > 1.15 ? 'midface longer than lower face' : r.ml < 0.87 ? 'lower face / chin longer than midface' : 'about equal']);
+  items.push(['Forehead', 'not judged (hairline is not detected)']);
+  items.push(['Left/right balance', turned ? 'not judged, head is turned' :
+    r.asym < 4 ? 'very even' : r.asym < 8 ? 'slightly uneven (normal)' : 'noticeably uneven (may also be camera angle or lighting)']);
+
+  return {summary: 'Overall: ' + bits.join(', ') + '.', items};
+}
+
+function descHTML(d, title){
+  return `<h2>${title}</h2><div class="sum">${esc(d.summary)}</div><ul>` +
+    d.items.map(([k,v])=>`<li><b>${k}:</b> ${esc(v)}</li>`).join('') +
+    `</ul><div class="note">Describes geometry only, compared with rough typical proportions. It says nothing about personality, health, background or attractiveness. Cut-offs are rules of thumb, so treat borderline results loosely.</div>`;
+}
+
+// ---------- single photo rendering ----------
+function render(res){
+  const pm = profileStats(true);
+  let html = '<tr><th>Measurement</th><th class="n">px</th><th class="n">% of face width</th>' +
+    (pm ? '<th class="n">Profile avg</th><th class="n">Diff</th>' : '') + '</tr>';
+  for(const r of res.rows){
+    if(r.sec){ html += `<tr class="sec"><td colspan="${pm?5:3}">${r.sec}</td></tr>`; continue; }
+    let extra = '';
+    if(pm && pm.mean.p[r.name] != null){
+      const df = r.pct - pm.mean.p[r.name];
+      extra = `<td class="n">${pm.mean.p[r.name].toFixed(1)}%</td><td class="n">${df>0?'+':''}${df.toFixed(1)}</td>`;
+    } else if(pm) extra = '<td></td><td></td>';
+    html += `<tr><td>${r.name}</td><td class="n">${r.d.toFixed(1)}</td><td class="n">${r.pct.toFixed(1)}%</td>${extra}</tr>`;
+  }
+  $('tbl').innerHTML = html;
+  $('warn').textContent = res.warn.join(' ');
+  $('pose').textContent = res.poseText;
+  const d = $('desc'); d.style.display = 'block';
+  d.innerHTML = descHTML(res.desc, 'This photo in plain words');
+}
+
+function draw(face, res, w, h){
+  ctx.clearRect(0,0,cv.width,cv.height);
+  const s = Math.max(1, w/600);
+  ctx.fillStyle = 'rgba(255,255,255,.35)';
+  for(const p of face){ ctx.fillRect(p.x*w-s*.5, p.y*h-s*.5, s, s); }
+  ctx.strokeStyle = '#00e0ff'; ctx.lineWidth = s; ctx.fillStyle = '#ffd400';
+  for(const r of res.rows){
+    if(r.sec) continue;
+    ctx.beginPath(); ctx.moveTo(r.a.x, r.a.y); ctx.lineTo(r.b.x, r.b.y); ctx.stroke();
+    for(const q of [r.a, r.b]){ ctx.beginPath(); ctx.arc(q.x, q.y, s*2, 0, 6.283); ctx.fill(); }
+  }
+}
+
+function showFace(idx){
+  if(!lastFaces.length) return;
+  const w = cv.width, h = cv.height;
+  const extra = lastRes ? {
+    matrix: lastRes.facialTransformationMatrixes && lastRes.facialTransformationMatrixes[idx],
+    blend: lastRes.faceBlendshapes && lastRes.faceBlendshapes[idx] && lastRes.faceBlendshapes[idx].categories
+  } : null;
+  const res = measure(lastFaces[idx], w, h, extra);
+  cur = {res, face:lastFaces[idx], w, h, acc:null};
+  $('acc').style.display = 'none';
+  render(res); draw(lastFaces[idx], res, w, h);
+}
+
+function updateFaces(faces, result){
+  lastFaces = faces; lastRes = result || null;
+  const sel = $('faceSel');
+  const prev = Math.min(+sel.value || 0, Math.max(0, faces.length-1));
+  if(sel.options.length !== faces.length){
+    sel.innerHTML = faces.map((_,i)=>`<option value="${i}">Face ${i+1}</option>`).join('');
+    sel.value = prev;
+  }
+  $('faceBar').style.display = faces.length > 1 ? 'flex' : 'none';
+  if(!faces.length){
+    cur = null; ctx.clearRect(0,0,cv.width,cv.height);
+    $('tbl').innerHTML = ''; $('warn').textContent = ''; $('pose').textContent = ''; $('desc').style.display = 'none';
+    setStatus('No face found.');
+    return;
+  }
+  setStatus(faces.length + ' face(s) found.');
+  showFace(+sel.value || 0);
+}
+$('faceSel').onchange = () => showFace(+$('faceSel').value);
+
+
+// ---------- accessories (zero-shot image recognition on face crops) ----------
+let clf = null;
+async function loadClf(){
+  if(clf) return clf;
+  setStatus('Downloading the accessory model (about 150 MB, first time only)…');
+  const {pipeline, env} = await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
+  env.allowLocalModels = false;
+  clf = await pipeline('zero-shot-image-classification', 'Xenova/clip-vit-base-patch32', {
+    progress_callback: p => { if(p.status === 'progress') setStatus(`Downloading ${p.file}: ${Math.round(p.progress)}%`); }
+  });
+  return clf;
+}
+
+function cropSquare(src, cx, cy, s, W, H){
+  const x0 = cx - s/2, y0 = cy - s/2;
+  const sx = Math.max(0,x0), sy = Math.max(0,y0), ex = Math.min(W,x0+s), ey = Math.min(H,y0+s);
+  const vis = Math.max(0,ex-sx) * Math.max(0,ey-sy) / (s*s);
+  if(vis < .6) return null;
+  const c = document.createElement('canvas'); c.width = c.height = 224;
+  const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0,0,224,224);
+  const k = 224/s;
+  g.drawImage(src, sx, sy, ex-sx, ey-sy, (sx-x0)*k, (sy-y0)*k, (ex-sx)*k, (ey-sy)*k);
+  return c.toDataURL('image/jpeg', .92);
+}
+async function ask(url, labels){
+  const out = await clf(url, labels, {hypothesis_template:'{}'});
+  const m = {}; out.forEach(o => m[o.label] = o.score);
+  return labels.map(l => m[l] || 0);
+}
+const ver = p => p >= .8 ? 'yes' : p >= .55 ? 'possible' : 'no';
+const ACC_NAMES = {shades:'Sunglasses', glasses:'Clear glasses', earrings:'Earrings', nose:'Nose ring / stud',
+  bindi:'Bindi / forehead mark', hat:'Hat / cap', mask:'Face mask', beard:'Beard / moustache'};
+
+async function checkAcc(){
+  if(!cur){ setStatus('Measure a face first (load a photo, or pause a video on a face).'); return; }
+  const btn = $('accBtn'); btn.disabled = true;
+  const target = cur;
+  try{
+    await loadClf();
+    setStatus('Checking accessories…');
+    const src = curMode === 'VIDEO' ? vid : img, W = target.w, H = target.h;
+    const pts = i => ({x: target.face[i].x*W, y: target.face[i].y*H});
+    const fw = dist(pts(234), pts(454));
+    const acc = {};
+    const binary = async (centers, size, pos, neg) => {
+      const out = [];
+      for(const c of centers){
+        const u = cropSquare(src, c.x, c.y, size, W, H);
+        out.push(u ? (await ask(u, [pos, neg]))[0] : null);
+      }
+      return out;
+    };
+    const sidesNote = (arr) => {
+      const hit = [], names = ['left side of photo','right side of photo'];
+      arr.forEach((p,i)=>{ if(p!==null && p >= .55) hit.push(names[i]); });
+      return hit.length ? ' (' + hit.join(' and ') + ')' : '';
+    };
+
+    // eyes
+    const e1 = pts(33), e2 = pts(263);
+    const u = cropSquare(src, (e1.x+e2.x)/2, (e1.y+e2.y)/2, dist(e1,e2)*1.3, W, H);
+    if(u){
+      const [a,b] = await ask(u, ['a photo of eyes behind dark sunglasses','a photo of eyes behind clear eyeglasses','a photo of bare eyes with no glasses']);
+      acc.shades = {p:a, v:ver(a)};
+      acc.glasses = {p:b, v: a >= .55 ? 'no' : ver(b)};
+    } else { acc.shades = {v:'n/a'}; acc.glasses = {v:'n/a'}; }
+
+    // ears
+    const L = pts(234), R = pts(454);
+    const ears = await binary([{x:L.x-.08*fw, y:L.y+.08*fw},{x:R.x+.08*fw, y:R.y+.08*fw}], .38*fw,
+      'a close-up photo of an ear with a dangling or stud earring', 'a close-up photo of a bare ear without any earring');
+    const ev = ears.filter(x=>x!==null);
+    acc.earrings = ev.length ? {p:Math.max(...ev), v:ver(Math.max(...ev)), note:sidesNote(ears)} : {v:'n/a'};
+
+    // nose
+    const ns = await binary([pts(129), pts(358)], .22*fw,
+      'a close-up photo of a nose with a nose ring or nose stud piercing', 'a close-up photo of a nose without any piercing');
+    const nv = ns.filter(x=>x!==null);
+    acc.nose = nv.length ? {p:Math.max(...nv), v:ver(Math.max(...nv)), note:sidesNote(ns)} : {v:'n/a'};
+
+    // forehead mark
+    const g9 = pts(9);
+    const bd = await binary([{x:g9.x, y:g9.y-.06*fw}], .22*fw,
+      'a close-up photo of a forehead with a bindi or small dot mark', 'a close-up photo of a plain forehead with no mark');
+    acc.bindi = bd[0] === null ? {v:'n/a'} : {p:bd[0], v:ver(bd[0])};
+
+    // hat
+    const g10 = pts(10);
+    const ht = await binary([{x:g10.x, y:g10.y-.30*fw}], .9*fw,
+      'a photo of a person wearing a hat or cap on their head', 'a photo of a person with an uncovered head and bare hair');
+    acc.hat = ht[0] === null ? {v:'n/a'} : {p:ht[0], v:ver(ht[0])};
+
+    // lower face: mask and beard
+    const m1 = pts(1), m2 = pts(152);
+    const lu = cropSquare(src, (m1.x+m2.x)/2, (m1.y+m2.y)/2, .85*fw, W, H);
+    if(lu){
+      const [mk] = await ask(lu, ['a face wearing a surgical face mask covering the nose and mouth','a face with the nose and mouth uncovered']);
+      acc.mask = {p:mk, v:ver(mk)};
+      const [bb, mm] = await ask(lu, ['a face with a beard','a face with a moustache but no beard','a clean-shaven face']);
+      const pb = Math.max(bb, mm);
+      acc.beard = {p:pb, v: mk >= .55 ? 'n/a' : ver(pb), note: bb >= mm ? ' (beard)' : ' (moustache)'};
+    } else { acc.mask = {v:'n/a'}; acc.beard = {v:'n/a'}; }
+
+    // use the result
+    target.acc = {};
+    for(const k of Object.keys(acc)) target.acc[k] = acc[k].v;
+    const flag = (why, msg) => { if(!target.res.why.includes(why)){ target.res.why.push(why); target.res.warn.push(msg); target.res.ok = false; } };
+    if(acc.shades.v === 'yes') flag('shades', 'Sunglasses hide the eyes, so eye measurements are unreliable.');
+    if(acc.mask.v === 'yes') flag('mask', 'A face mask hides the nose and mouth, so those measurements are unreliable.');
+    if(cur === target) render(target.res);
+
+    const box = $('acc'); box.style.display = 'block';
+    box.innerHTML = '<h3 style="font-size:15px;margin:0 0 6px">Accessories on this face</h3><ul>' +
+      Object.keys(ACC_NAMES).map(k => {
+        const a = acc[k];
+        const t = a.v === 'n/a' ? 'not visible or not checkable here'
+          : `${a.v}${a.v==='no' ? '' : ' (' + Math.round(a.p*100) + '%)'}${a.v==='no' ? '' : (a.note || '')}`;
+        return `<li><b>${ACC_NAMES[k]}:</b> ${t}</li>`;
+      }).join('') +
+      '</ul><div class="note">These are quick guesses from small crops. Tiny items like nose studs and small earrings often come out as "possible", so confirm by eye. It reports what is worn, nothing else about the person.</div>';
+    setStatus('Accessories checked. You can now add this face to a profile.');
+  }catch(e){
+    setStatus('Accessory check failed: ' + e.message + ' (needs internet for the first download).');
+  }finally{ btn.disabled = false; }
+}
+$('accBtn').onclick = checkAcc;
+
+// ---------- profiles ----------
+const LS = 'fm_profiles_v1';
+let profiles = {}, activeId = '';
+try{ profiles = JSON.parse(localStorage.getItem(LS) || '{}'); activeId = localStorage.getItem(LS+'_active') || ''; }catch(e){}
+if(!profiles[activeId]) activeId = Object.keys(profiles)[0] || '';
+const saveProfiles = () => {
+  try{ localStorage.setItem(LS, JSON.stringify(profiles)); localStorage.setItem(LS+'_active', activeId); }
+  catch(e){ setStatus('Storage is full. Export a backup and delete some photos.'); }
+};
+
+const RL = {hw:'Face height / width (approx.)', jawR:'Jaw / face width', spacing:'Eye spacing / eye width',
+  eyeSize:'Eye width / face width', tilt:'Eye tilt', nr:'Nose width / inner eye gap', ml:'Midface / lower face',
+  mr:'Mouth / nose width', full:'Lip fullness', lr:'Lower / upper lip', asym:'Left-right difference %'};
+
+function useEntries(p){
+  const inc = $('incAll') ? $('incAll').checked : false;
+  return p.entries.filter(e => inc || e.ok);
+}
+
+function stats(entries){
+  const n = entries.length;
+  const mean = {p:{}, r:{}}, sd = {p:{}, r:{}}, min = {p:{}, r:{}}, max = {p:{}, r:{}};
+  for(const g of ['p','r']){
+    for(const k of Object.keys(entries[0].v[g])){
+      const vals = entries.map(e => e.v[g][k]).filter(x => typeof x === 'number' && isFinite(x));
+      if(!vals.length) continue;
+      const m = vals.reduce((a,b)=>a+b,0)/vals.length;
+      mean[g][k] = m;
+      sd[g][k] = Math.sqrt(vals.reduce((a,b)=>a+(b-m)**2,0)/vals.length);
+      min[g][k] = Math.min(...vals); max[g][k] = Math.max(...vals);
+    }
+  }
+  return {n, mean, sd, min, max};
+}
+
+function profileStats(forCompare){
+  const p = profiles[activeId]; if(!p) return null;
+  const use = useEntries(p); if(!use.length) return null;
+  return stats(use);
+}
+
+function renderSelect(){
+  const s = $('profSel');
+  const ids = Object.keys(profiles);
+  s.innerHTML = ids.length ? ids.map(id=>`<option value="${esc(id)}">${esc(profiles[id].name)} (${profiles[id].entries.length})</option>`).join('')
+                           : '<option value="">(no profiles yet)</option>';
+  s.value = activeId;
+}
+
+function accHTML(p){
+  let html = '';
+    const chk = p.entries.filter(e => e.acc);
+    if(!chk.length){
+      html += '<p class="note">No accessory checks saved yet. Press "Check accessories" before adding a photo to track shades, earrings and so on.</p>';
+    } else {
+      const lines = [];
+      for(const k of Object.keys(ACC_NAMES)){
+        const seen = chk.filter(e => e.acc[k] && e.acc[k] !== 'n/a');
+        const yes = seen.filter(e => e.acc[k] === 'yes').length, pos = seen.filter(e => e.acc[k] === 'possible').length;
+        if(yes + pos > 0) lines.push(`<li><b>${ACC_NAMES[k]}:</b> ${yes} of ${seen.length} photos${pos ? ` (+${pos} possible)` : ''}</li>`);
+      }
+      html += `<h3 style="margin-top:12px">Accessories seen (${chk.length} photos checked)</h3>` +
+        (lines.length ? `<ul>${lines.join('')}</ul>` : '<p>None seen in the checked photos.</p>');
+    }
+  return html;
+}
+
+function renderProfile(){
+  renderSelect();
+  const box = $('prof'), p = profiles[activeId];
+  if(!p){ box.innerHTML = '<p class="note">Create a profile (type a name, press Create), then add photos of that person.</p>'; return; }
+  const use = useEntries(p);
+  let html = `<h3>${esc(p.name)}: ${use.length} of ${p.entries.length} photos used</h3>
+    <label class="note"><input type="checkbox" id="incAll" ${$('incAll')&&$('incAll').checked?'checked':''}> include flagged photos (turned, tilted, chin up/down, or expressive) in the averages</label>
+    <div class="thumbs">` +
+    p.entries.map(e => `<div class="th ${e.ok||($('incAll')&&$('incAll').checked)?'':'off'}"><img src="${e.thumb}" alt="">
+      <button data-del="${esc(e.id)}" title="Remove">×</button>${e.ok?'':`<small title="${esc(e.why||'off-angle')}">${esc(e.why||'off-angle')}</small>`}</div>`).join('') + '</div>';
+
+  if(!use.length){
+    html += '<p class="note">No usable photos yet. Add straight-on, level, neutral-expression photos.</p>' + accHTML(p);
+    box.innerHTML = html; bindProfile(); return;
+  }
+  const S = stats(use);
+  html += `<div id="pd">${descHTML(describe(S.mean.r, false), 'How they generally look (average of ' + S.n + ')')}</div>`;
+  html += accHTML(p);
+  if(S.n < 3) html += '<p class="note warn">Fewer than 3 photos: treat this as a rough first impression. Add more.</p>';
+
+  // variability
+  const cvs = [];
+  for(const k of Object.keys(S.mean.p)){
+    const cvv = S.sd.p[k]/Math.abs(S.mean.p[k]);
+    cvs.push([k, cvv]);
+  }
+  const labelFor = c => S.n < 3 ? 'need 3+' : c < 0.05 ? 'steady' : c < 0.12 ? 'mostly steady' : 'varies';
+  if(S.n >= 3){
+    const top = cvs.filter(x=>x[1]>=0.12).sort((a,b)=>b[1]-a[1]).slice(0,4).map(x=>x[0]);
+    html += top.length
+      ? `<p><b>Changes most between photos:</b> ${top.map(esc).join('; ')}. This is usually expression (smile, open mouth), angle or lens distortion, not a real change in the face.</p>`
+      : '<p><b>Very consistent</b> across all photos.</p>';
+  }
+
+  html += '<table><tr><th>Measurement (% of face width)</th><th class="n">Average</th><th class="n">± spread</th><th class="n">Range</th><th>Consistency</th></tr>';
+  for(const k of Object.keys(S.mean.p)){
+    const c = S.sd.p[k]/Math.abs(S.mean.p[k]);
+    html += `<tr><td>${esc(k)}</td><td class="n">${S.mean.p[k].toFixed(1)}</td><td class="n">${S.sd.p[k].toFixed(1)}</td><td class="n">${S.min.p[k].toFixed(1)}–${S.max.p[k].toFixed(1)}</td><td>${labelFor(c)}</td></tr>`;
+  }
+  html += '<tr class="sec"><td colspan="5">Ratios</td></tr>';
+  for(const k of Object.keys(S.mean.r)){
+    const fmt = v => k === 'asym' ? v.toFixed(1) : v.toFixed(2);
+    const c = S.sd.r[k]/Math.max(Math.abs(S.mean.r[k]), 0.05);
+    html += `<tr><td>${RL[k]||k}</td><td class="n">${fmt(S.mean.r[k])}</td><td class="n">${fmt(S.sd.r[k])}</td><td class="n">${fmt(S.min.r[k])}–${fmt(S.max.r[k])}</td><td>${labelFor(c)}</td></tr>`;
+  }
+  html += '</table>';
+  box.innerHTML = html; bindProfile();
+}
+
+function bindProfile(){
+  const p = profiles[activeId];
+  const inc = $('incAll'); if(inc) inc.onchange = () => { renderProfile(); if(cur) render(cur.res); };
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+    p.entries = p.entries.filter(e => e.id !== b.dataset.del); saveProfiles(); renderProfile(); if(cur) render(cur.res);
+  });
+}
+
+function makeThumb(face, w, h){
+  const src = curMode === 'VIDEO' ? vid : img;
+  let x0=1, y0=1, x1=0, y1=0;
+  for(const q of face){ x0=Math.min(x0,q.x); y0=Math.min(y0,q.y); x1=Math.max(x1,q.x); y1=Math.max(y1,q.y); }
+  const bw = x1-x0, bh = y1-y0, pad = .15;
+  const sx = Math.max(0,(x0-bw*pad)*w), sy = Math.max(0,(y0-bh*pad)*h);
+  const sw = Math.min(w-sx, bw*(1+2*pad)*w), sh = Math.min(h-sy, bh*(1+2*pad)*h);
+  const c = document.createElement('canvas'); c.width = 84; c.height = Math.max(1, Math.round(84*sh/sw));
+  c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', .6);
+}
+
+$('profSel').onchange = e => { activeId = e.target.value; saveProfiles(); renderProfile(); if(cur) render(cur.res); };
+$('newBtn').onclick = () => {
+  const name = $('newName').value.trim(); if(!name) return;
+  const id = 'p' + Date.now();
+  profiles[id] = {name, entries:[]}; activeId = id; $('newName').value = '';
+  saveProfiles(); renderProfile(); setStatus(`Profile "${name}" created. Now add photos.`);
+};
+$('addBtn').onclick = () => {
+  if(!profiles[activeId]){ setStatus('Create a profile first (type a name, press Create).'); return; }
+  if(!cur){ setStatus('No face measured yet. Load a photo or pause a video on a face.'); return; }
+  const p = profiles[activeId];
+  p.entries.push({id: Date.now().toString(36) + Math.random().toString(36).slice(2,5), t: Date.now(),
+    thumb: makeThumb(cur.face, cur.w, cur.h), v: cur.res.vec, ok: cur.res.ok, why: cur.res.why.join(', '), acc: cur.acc || null});
+  saveProfiles(); renderProfile();
+  setStatus(`Added to "${p.name}" (${p.entries.length} photos).` + (cur.res.ok ? '' : ` Flagged (${cur.res.why.join(', ')}), so it is left out of the averages unless you tick the box.`));
+};
+$('delProf').onclick = () => {
+  const p = profiles[activeId]; if(!p) return;
+  if(!confirm(`Delete profile "${p.name}" and all its photos?`)) return;
+  delete profiles[activeId]; activeId = Object.keys(profiles)[0] || '';
+  saveProfiles(); renderProfile(); if(cur) render(cur.res);
+};
+$('expBtn').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(profiles)], {type:'application/json'}));
+  a.download = 'face-profiles.json'; a.click();
+};
+$('impBtn').onclick = () => $('impFile').click();
+$('impFile').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  try{
+    const data = JSON.parse(await f.text()); let n = 0;
+    for(const [id, p] of Object.entries(data)){
+      if(p && typeof p.name === 'string' && Array.isArray(p.entries)){ profiles[id] = {name:p.name, entries:p.entries.filter(x=>x && x.v && x.v.p && x.v.r && typeof x.thumb==='string' && x.thumb.startsWith('data:image/'))}; n++; }
+    }
+    if(!activeId) activeId = Object.keys(profiles)[0] || '';
+    saveProfiles(); renderProfile(); setStatus(`Imported ${n} profile(s).`);
+  }catch(err){ setStatus('That file is not a valid profiles export.'); }
+  e.target.value = '';
+};
+
+// ---------- loading media ----------
+function stopLoop(){ running = false; vid.pause(); }
+
+async function useImage(url){
+  stopLoop();
+  vid.style.display = 'none'; img.style.display = 'block'; $('stage').style.display = 'block';
+  img.src = url; await img.decode();
+  cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  if(curMode !== 'IMAGE'){ await lm.setOptions({runningMode:'IMAGE'}); curMode = 'IMAGE'; }
+  setStatus('Analysing…');
+  { const r = lm.detect(img); updateFaces(r.faceLandmarks, r); }
+}
+
+async function useVideo(url){
+  img.style.display = 'none'; vid.style.display = 'block'; $('stage').style.display = 'block';
+  vid.src = url;
+  await new Promise((ok,no)=>{ vid.onloadeddata = ok; vid.onerror = ()=>no(new Error('video failed to load')); });
+  cv.width = vid.videoWidth; cv.height = vid.videoHeight;
+  await lm.setOptions({runningMode:'VIDEO'}); curMode = 'VIDEO'; lastTs = 0;
+  running = true; vid.play().catch(()=>{});
+  setStatus('Video: measuring the current frame live. Pause on a good frame, then add it to a profile.');
+  const tick = () => {
+    if(!running) return;
+    const ts = Math.max(performance.now(), lastTs + 1); lastTs = ts;
+    if(vid.readyState >= 2 && !vid.paused) { const r = lm.detectForVideo(vid, ts); updateFaces(r.faceLandmarks, r); }
+    if('requestVideoFrameCallback' in vid) vid.requestVideoFrameCallback(tick); else requestAnimationFrame(tick);
+  };
+  vid.onpause = () => { if(running && vid.readyState >= 2){ lastTs += 1; { const r = lm.detectForVideo(vid, Math.max(performance.now(), lastTs + 1)); updateFaces(r.faceLandmarks, r); } } };
+  tick();
+}
+
+async function handleBlob(blob){
+  if(!lm){ setStatus('Model not ready yet.'); return; }
+  const url = URL.createObjectURL(blob);
+  try{
+    if(blob.type.startsWith('video/')) await useVideo(url);
+    else if(blob.type.startsWith('image/')) await useImage(url);
+    else setStatus('That file is not an image or video.');
+  }catch(e){ setStatus('Error: ' + e.message); }
+}
+
+$('file').onchange = e => { const f = e.target.files[0]; if(f) handleBlob(f); };
+$('load').onclick = async () => {
+  const u = $('url').value.trim(); if(!u) return;
+  setStatus('Fetching link…');
+  try{
+    const r = await fetch(u); if(!r.ok) throw new Error('HTTP ' + r.status);
+    await handleBlob(await r.blob());
+  }catch(e){ setStatus('Could not fetch that link (the site probably blocks it). Download the file and upload it instead.'); }
+};
+addEventListener('paste', e => {
+  if(e.target && e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  const items = e.clipboardData?.items || [];
+  for(const it of items){
+    if(it.type.startsWith('image/') || it.type.startsWith('video/')){ handleBlob(it.getAsFile()); return; }
+  }
+  const text = e.clipboardData?.getData('text');
+  if(text && /^https?:\/\//.test(text.trim())){ $('url').value = text.trim(); $('load').click(); }
+});
+const dz = $('dz');
+dz.onclick = e => { if(e.target.id !== 'pasteBtn') $('file').click(); };
+$('pasteBtn').onclick = async e => {
+  e.stopPropagation();
+  try{
+    for(const it of await navigator.clipboard.read()){
+      for(const t of it.types){
+        if(t.startsWith('image/')||t.startsWith('video/')){ handleBlob(await it.getType(t)); return; }
+      }
+    }
+    setStatus('No image on the clipboard. Copy an image first.');
+  }catch(err){ setStatus('Browser blocked clipboard access. Click the box and press Ctrl/Cmd+V instead.'); }
+};
+['dragenter','dragover'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+addEventListener('drop', e => {
+  const f = e.dataTransfer.files[0];
+  if(f){ handleBlob(f); return; }
+  const u = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+  if(u && /^https?:\/\//.test(u.trim())){ $('url').value = u.trim(); $('load').click(); }
+});
+
+renderProfile();
+</script>
+</body>
+</html>
