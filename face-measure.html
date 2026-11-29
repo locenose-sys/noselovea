@@ -111,7 +111,8 @@ async function init(){
     const fs = await FilesetResolver.forVisionTasks(WASM);
     lm = await FaceLandmarker.createFromOptions(fs, {
       baseOptions:{modelAssetPath:MODEL}, runningMode:'IMAGE', numFaces:5,
-      outputFaceBlendshapes:true, outputFacialTransformationMatrixes:true
+      outputFaceBlendshapes:true, outputFacialTransformationMatrixes:true,
+      minFaceDetectionConfidence:0.3, minFacePresenceConfidence:0.3
     });
     setStatus('Ready. Upload, paste, or load a link.');
   }catch(e){ setStatus('Could not load the face model (needs internet): ' + e.message); }
@@ -391,7 +392,7 @@ async function checkAcc(){
   try{
     await loadClf();
     setStatus('Checking accessories…');
-    const src = curMode === 'VIDEO' ? vid : img, W = target.w, H = target.h;
+    const src = curMode === 'VIDEO' ? vid : work, W = target.w, H = target.h;
     const pts = i => ({x: target.face[i].x*W, y: target.face[i].y*H});
     const fw = dist(pts(234), pts(454));
     const acc = {};
@@ -603,7 +604,7 @@ function bindProfile(){
 }
 
 function makeThumb(face, w, h){
-  const src = curMode === 'VIDEO' ? vid : img;
+  const src = curMode === 'VIDEO' ? vid : work;
   let x0=1, y0=1, x1=0, y1=0;
   for(const q of face){ x0=Math.min(x0,q.x); y0=Math.min(y0,q.y); x1=Math.max(x1,q.x); y1=Math.max(y1,q.y); }
   const bw = x1-x0, bh = y1-y0, pad = .15;
@@ -658,14 +659,41 @@ $('impFile').onchange = async e => {
 // ---------- loading media ----------
 function stopLoop(){ running = false; vid.pause(); }
 
+let work = null;
+function toWork(srcEl, sw, sh, deg){
+  const k = Math.min(1, 1280/Math.max(sw, sh));
+  const w = Math.round(sw*k), h = Math.round(sh*k);
+  const swap = deg === 90 || deg === 270;
+  const c = document.createElement('canvas');
+  c.width = swap ? h : w; c.height = swap ? w : h;
+  const g = c.getContext('2d');
+  g.translate(c.width/2, c.height/2); g.rotate(deg*Math.PI/180);
+  g.drawImage(srcEl, -w/2, -h/2, w, h);
+  return c;
+}
+
 async function useImage(url){
   stopLoop();
   vid.style.display = 'none'; img.style.display = 'block'; $('stage').style.display = 'block';
-  img.src = url; await img.decode();
-  cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  const tmp = new Image(); tmp.src = url; await tmp.decode();
   if(curMode !== 'IMAGE'){ await lm.setOptions({runningMode:'IMAGE'}); curMode = 'IMAGE'; }
   setStatus('Analysing…');
-  { const r = lm.detect(img); updateFaces(r.faceLandmarks, r); }
+  let found = null, usedDeg = 0;
+  for(const deg of [0, 90, 270, 180]){
+    const c = toWork(tmp, tmp.naturalWidth, tmp.naturalHeight, deg);
+    if(deg === 0) work = c;
+    const r = lm.detect(c);
+    if(r.faceLandmarks.length){ work = c; found = r; usedDeg = deg; break; }
+  }
+  img.src = work.toDataURL('image/jpeg', .92); await img.decode();
+  cv.width = work.width; cv.height = work.height;
+  if(found){
+    updateFaces(found.faceLandmarks, found);
+    if(usedDeg) setStatus($('status').textContent + ` (photo was sideways, turned ${usedDeg}° to read it)`);
+  } else {
+    updateFaces([], null);
+    setStatus(`No face found (tried all 4 rotations, photo ${tmp.naturalWidth}×${tmp.naturalHeight}). The face may be too small, covered, in side view, or not a real photo.`);
+  }
 }
 
 async function useVideo(url){
