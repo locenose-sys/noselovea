@@ -37,6 +37,11 @@
   .th img{height:64px;border-radius:6px;display:block}
   .th.off img{opacity:.35}
   .th button{position:absolute;top:-6px;right:-6px;padding:0 6px;border-radius:50%;line-height:18px;font-size:12px}
+  .pcard{display:flex;gap:8px;align-items:center;border:1px solid #8886;border-radius:8px;padding:6px 8px}
+  .pcard img{height:48px;border-radius:6px}
+  .tblwrap{overflow-x:auto}
+  #subOut td input[type=text],#subOut td select{width:100%;box-sizing:border-box;padding:4px}
+  #subOut td input[type=number]{width:64px;padding:4px}
   .th small{max-width:calc(100% - 6px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;position:absolute;bottom:2px;left:3px;font-size:10px;background:#000a;color:#fff;padding:0 3px;border-radius:3px}
 </style>
 </head>
@@ -76,6 +81,43 @@
   <button id="accBtn" type="button">Check accessories (shades, earrings, nose ring, bindi, hat, mask, beard)</button>
 </div>
 <div id="acc"></div>
+
+<div id="subBox" style="display:none;border:1px solid #8886;border-radius:10px;padding:12px 14px;margin-top:10px">
+  <h3 style="font-size:15px;margin:0 0 6px">Subtitles + who is speaking (lips vs lines)</h3>
+  <p class="note">Step 1: get the lines. Step 2: find the people and match lips to each line. Then fix names and "who said it" by hand. Only use on videos of people who agreed.</p>
+  <div class="bar">
+    <button id="subFileBtn" type="button">Load subtitle file (.srt / .vtt)</button>
+    <input type="file" id="subFile" accept=".srt,.vtt,text/vtt,text/plain" hidden>
+    <button id="subEmbBtn" type="button">Read built-in subtitles</button>
+  </div>
+  <div class="bar">
+    <button id="subOcrBtn" type="button">Read burned-in subtitles (OCR, slow)</button>
+    <select id="ocrLang"><option value="eng">English</option><option value="hin+eng">Hindi + English</option><option value="ben+eng">Bengali + English</option></select>
+  </div>
+  <div class="bar">
+    <button id="subSpBtn" type="button">No subtitles? Make lines from speech</button>
+    <select id="subSpLang"><option value="">auto language</option><option value="english">English</option><option value="hindi">Hindi</option><option value="bengali">Bengali</option></select>
+    <select id="subSpModel"><option value="Xenova/whisper-tiny">fast (~40 MB)</option><option value="Xenova/whisper-base">better (~80 MB)</option></select>
+    <button id="subAddBtn" type="button">Add blank line</button>
+  </div>
+  <div class="bar">
+    <button id="lipBtn" type="button"><b>Step 2: find people and match lips to lines</b></button>
+    <button id="subStop" type="button" disabled>Stop</button>
+  </div>
+  <div id="persons"></div>
+  <div id="subOut" class="tblwrap"></div>
+</div>
+<div id="tlBox" style="display:none;border:1px solid #8886;border-radius:10px;padding:12px 14px;margin-top:10px">
+  <h3 style="font-size:15px;margin:0 0 6px">Video timeline: expressions, head movement, speech, rough actions</h3>
+  <div class="bar">
+    <label><input type="checkbox" id="tlSpeech" checked> speech</label>
+    <select id="tlLang"><option value="">auto language</option><option value="english">English</option><option value="hindi">Hindi</option><option value="bengali">Bengali</option></select>
+    <select id="tlModel"><option value="Xenova/whisper-tiny">fast speech model (~40 MB)</option><option value="Xenova/whisper-base">better speech model (~80 MB)</option></select>
+    <label><input type="checkbox" id="tlAct" checked> rough actions</label>
+  </div>
+  <div class="bar"><button id="tlBtn" type="button">Build timeline</button><button id="tlStop" type="button" disabled>Stop</button></div>
+  <div id="tlOut"></div>
+</div>
 <p class="note">For video, pause on a good frame first, then add it. Add 5+ photos in different light and angles for a reliable profile. Press Check accessories before adding if you want the profile to track accessories too.</p>
 
 <div id="desc"></div>
@@ -479,6 +521,441 @@ async function checkAcc(){
 }
 $('accBtn').onclick = checkAcc;
 
+// ---------- video timeline ----------
+let lastBlob = null, tlAbort = false, tlRows = [];
+const ACT_PROMPTS = ['a person talking to the camera','a person eating food','a person drinking from a cup or bottle','a person looking at or holding a phone','a person reading or writing','a person walking','a person dancing','a person laughing','a person sitting or standing still','an empty scene with no person'];
+const ACT_NAMES = ['talking to camera','eating','drinking','using a phone','reading or writing','walking','dancing','laughing','still','nobody visible'];
+const mmss = t => { t = Math.max(0, Math.round(t)); return Math.floor(t/60) + ':' + String(t%60).padStart(2,'0'); };
+
+function frameURL(){
+  const c = document.createElement('canvas'); c.width = c.height = 224;
+  const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0,0,224,224);
+  const k = 224/Math.max(vid.videoWidth, vid.videoHeight), w = vid.videoWidth*k, h = vid.videoHeight*k;
+  g.drawImage(vid, (224-w)/2, (224-h)/2, w, h);
+  return c.toDataURL('image/jpeg', .9);
+}
+function seek(t){
+  return new Promise(res => {
+    let done = false;
+    const f = () => { if(!done){ done = true; vid.removeEventListener('seeked', f); res(); } };
+    vid.addEventListener('seeked', f);
+    vid.currentTime = t;
+    setTimeout(f, 2000);
+  });
+}
+
+async function transcribe(blob, model, lang){
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  let buf;
+  try{ buf = await ac.decodeAudioData(await blob.arrayBuffer()); }
+  catch(e){ throw new Error('could not read an audio track from this video'); }
+  const off = new OfflineAudioContext(1, Math.ceil(buf.duration*16000), 16000);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  const audio = (await off.startRendering()).getChannelData(0);
+  setStatus('Downloading the speech model (first time only)…');
+  const {pipeline, env} = await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
+  env.allowLocalModels = false;
+  const asr = await pipeline('automatic-speech-recognition', model, {
+    progress_callback: p => { if(p.status === 'progress') setStatus(`Downloading ${p.file}: ${Math.round(p.progress)}%`); }
+  });
+  setStatus('Transcribing speech… (this can take a while)');
+  const opts = {return_timestamps:true, chunk_length_s:30, stride_length_s:5, task:'transcribe'};
+  if(lang) opts.language = lang;
+  const out = await asr(audio, opts);
+  return (out.chunks || []).map(c => ({s: c.timestamp[0] || 0, e: c.timestamp[1] || 0, text: (c.text || '').trim()})).filter(c => c.text);
+}
+
+async function buildTimeline(){
+  if(!lm || curMode !== 'VIDEO'){ setStatus('Load a video first.'); return; }
+  const btn = $('tlBtn'), stop = $('tlStop'); btn.disabled = true; stop.disabled = false; tlAbort = false;
+  running = false; vid.pause();
+  try{
+    const dur = vid.duration;
+    if(!isFinite(dur) || dur <= 0) throw new Error('video length unknown');
+    const step = Math.max(0.5, dur/400);
+    const doAct = $('tlAct').checked, doSpeech = $('tlSpeech').checked;
+    const notes = [];
+
+    let chunks = [];
+    if(doSpeech){
+      try{ chunks = await transcribe(lastBlob, $('tlModel').value, $('tlLang').value); }
+      catch(e){ notes.push('Speech skipped: ' + e.message + '.'); }
+    }
+    if(tlAbort) throw new Error('stopped');
+    if(doAct){ try{ await loadClf(); }catch(e){ notes.push('Actions skipped: ' + e.message + '.'); } }
+    const useAct = doAct && !!clf;
+    const actEvery = Math.max(1, Math.round(3/step));
+
+    const rows = []; let base = lastTs + 5000, n = 0, prev = null, curAct = '';
+    const total = Math.ceil(dur/step);
+    for(let t = 0; t < dur && !tlAbort; t += step, n++){
+      await seek(Math.min(t, dur - 0.05));
+      const r = lm.detectForVideo(vid, base + n*40);
+      const row = {t, face:false, expr:'', head:'', act:'', said:''};
+      const face = r.faceLandmarks && r.faceLandmarks[0];
+      if(face){
+        row.face = true;
+        const pose = poseFrom(r.facialTransformationMatrixes && r.facialTransformationMatrixes[0]);
+        const ex = exprFrom(r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories);
+        row.expr = ex ? (ex.tags.join(', ') || 'neutral') : '?';
+        if(pose){
+          const away = Math.abs(pose.yaw) > 15 || Math.abs(pose.pitch) > 15;
+          const mv = [];
+          if(prev){
+            if(Math.abs(pose.yaw - prev.yaw) > 12) mv.push('head turned');
+            if(Math.abs(pose.pitch - prev.pitch) > 10) mv.push('head up/down (nod?)');
+          }
+          row.head = (away ? `not facing camera (${Math.abs(pose.yaw).toFixed(0)}° turn, ${Math.abs(pose.pitch).toFixed(0)}° up/down)` : 'facing camera') + (mv.length ? ', ' + mv.join(', ') : '');
+          prev = pose;
+        } else row.head = '?';
+      } else { row.head = 'no face'; prev = null; }
+      if(useAct && n % actEvery === 0){
+        try{
+          const p = await ask(frameURL(), ACT_PROMPTS);
+          let bi = 0; p.forEach((v,i)=>{ if(v > p[bi]) bi = i; });
+          curAct = p[bi] >= .35 ? ACT_NAMES[bi] : 'unclear';
+        }catch(e){ curAct = ''; }
+      }
+      row.act = useAct ? curAct : '';
+      rows.push(row);
+      if(n % 3 === 0){ setStatus(`Timeline: ${n+1} of ${total} moments…`); await new Promise(r => setTimeout(r, 0)); }
+    }
+
+    // attach speech to the moment it starts
+    for(const c of chunks){
+      let idx = 0;
+      for(let i = 0; i < rows.length; i++){ if(rows[i].t <= c.s) idx = i; else break; }
+      if(rows.length) rows[idx].said += (rows[idx].said ? ' ' : '') + c.text;
+    }
+    tlRows = rows;
+    renderTimeline(rows, notes, chunks, tlAbort);
+    setStatus(tlAbort ? 'Timeline stopped early.' : 'Timeline ready.');
+  }catch(e){
+    setStatus('Timeline failed: ' + e.message);
+  }finally{ btn.disabled = false; stop.disabled = true; }
+}
+
+function renderTimeline(rows, notes, chunks, stopped){
+  const withFace = rows.filter(r => r.face);
+  const pct = (a, b) => b ? Math.round(a/b*100) + '%' : 'n/a';
+  const smiling = withFace.filter(r => r.expr.includes('smiling')).length;
+  const facing = withFace.filter(r => r.head.startsWith('facing')).length;
+  const acts = {}; rows.forEach(r => { if(r.act && r.act !== 'unclear') acts[r.act] = (acts[r.act]||0) + 1; });
+  const topActs = Object.entries(acts).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>`${k} (${pct(v, rows.length)})`);
+  const words = chunks.reduce((a,c)=>a + c.text.split(/\s+/).length, 0);
+
+  let html = '<ul>' +
+    `<li><b>Face visible:</b> ${pct(withFace.length, rows.length)} of the video</li>` +
+    `<li><b>Facing the camera:</b> ${pct(facing, withFace.length)} of those moments</li>` +
+    `<li><b>Smiling:</b> ${pct(smiling, withFace.length)} of those moments</li>` +
+    (chunks.length ? `<li><b>Speech:</b> about ${words} words in ${chunks.length} parts</li>` : '') +
+    (topActs.length ? `<li><b>Most common rough action:</b> ${esc(topActs.join(', '))}</li>` : '') +
+    '</ul>';
+  if(stopped) html += '<p class="note warn">Stopped early, so this covers only part of the video.</p>';
+  notes.forEach(n => html += `<p class="note warn">${esc(n)}</p>`);
+
+  html += '<table><tr><th>Time</th><th>Expression</th><th>Head</th><th>Rough action</th><th>Said</th></tr>';
+  let last = null;
+  for(const r of rows){
+    const key = [r.face, r.expr, r.head, r.act].join('|');
+    if(key === last && !r.said) continue;
+    last = key;
+    html += `<tr><td>${mmss(r.t)}</td><td>${esc(r.face ? r.expr : '-')}</td><td>${esc(r.head)}</td><td>${esc(r.act || '-')}</td><td>${esc(r.said)}</td></tr>`;
+  }
+  html += '</table><div class="bar" style="margin-top:8px"><button id="tlCopy" type="button">Copy as text</button><button id="tlCsv" type="button">Download CSV</button></div>' +
+    '<div class="note">Only shows what was visible and audible. A smile or a head turn does not tell you what someone feels or what they are like. Actions are rough guesses from single frames. Speech text can be wrong, especially with noise or mixed languages.</div>';
+  $('tlOut').innerHTML = html;
+  $('tlCopy').onclick = async () => {
+    const txt = tlRows.map(r => `${mmss(r.t)}\t${r.face ? r.expr : '-'}\t${r.head}\t${r.act || '-'}\t${r.said}`).join('\n');
+    try{ await navigator.clipboard.writeText(txt); setStatus('Timeline copied.'); }catch(e){ setStatus('Browser blocked copying. Use Download CSV.'); }
+  };
+  $('tlCsv').onclick = () => {
+    const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+    const csv = 'time_s,face,expression,head,action,said\n' + tlRows.map(r => [r.t.toFixed(1), r.face, q(r.expr), q(r.head), q(r.act), q(r.said)].join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = 'timeline.csv'; a.click();
+  };
+}
+$('tlBtn').onclick = buildTimeline;
+$('tlStop').onclick = () => { tlAbort = true; };
+
+// ---------- subtitles + who is speaking ----------
+let cues = [], persons = [], subAbort = false;
+const ELSE = 'else', UNK = 'unknown';
+const dice = (a, b) => {
+  a = a.toLowerCase().replace(/\s+/g,' '); b = b.toLowerCase().replace(/\s+/g,' ');
+  if(a === b) return 1; if(a.length < 2 || b.length < 2) return 0;
+  const bg = x => { const m = new Map(); for(let i = 0; i < x.length-1; i++){ const k = x.substr(i,2); m.set(k,(m.get(k)||0)+1); } return m; };
+  const A = bg(a), B = bg(b); let inter = 0;
+  for(const [k,v] of A) if(B.has(k)) inter += Math.min(v, B.get(k));
+  return 2*inter/(a.length-1 + b.length-1);
+};
+const tsec = x => { const p = x.trim().replace(',','.').split(':').map(parseFloat); let s = 0; for(const v of p) s = s*60 + (v||0); return s; };
+function parseSubs(txt){
+  txt = txt.replace(/\r/g,'').replace(/^﻿/,'');
+  const out = [];
+  for(const b of txt.split(/\n{2,}/)){
+    const lines = b.split('\n'); const i = lines.findIndex(l => l.includes('-->')); if(i < 0) continue;
+    const m = lines[i].match(/([\d:.,]+)\s*-->\s*([\d:.,]+)/); if(!m) continue;
+    const text = lines.slice(i+1).join(' ').replace(/<[^>]+>/g,'').replace(/\{[^}]*\}/g,'').replace(/\s+/g,' ').trim();
+    if(text) out.push({s:tsec(m[1]), e:tsec(m[2]), text});
+  }
+  return out;
+}
+const nameOf = id => id === ELSE ? 'Someone else / off-screen' : id === UNK ? 'Unknown' : ((persons.find(p => p.id === id) || {}).name || 'Someone else / off-screen');
+
+function setCues(list, label){
+  cues = list.sort((a,b) => a.s - b.s).map((c,i) => ({id:'c'+i+'_'+Date.now(), s:c.s, e:c.e, text:c.text, who:'', conf:'', lips:'', expr:'', manualWho:false}));
+  if(persons.some(p => p.frames && p.frames.length)) matchCues();
+  renderSub();
+  setStatus(cues.length ? `${cues.length} lines loaded from ${label}. Next: find people and match lips.` : `No lines found from ${label}.`);
+}
+
+async function readEmbedded(){
+  const tracks = [...vid.textTracks]; if(!tracks.length) return [];
+  tracks.forEach(t => t.mode = 'hidden');
+  await new Promise(r => setTimeout(r, 800));
+  const out = [];
+  for(const tr of tracks) if(tr.cues) for(const c of tr.cues) out.push({s:c.startTime, e:c.endTime, text:(c.text||'').replace(/<[^>]+>/g,'').trim()});
+  return out.filter(c => c.text);
+}
+
+async function ocrCues(){
+  setStatus('Loading the text reader (first time downloads language data)…');
+  const T = await import('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.esm.min.js');
+  const worker = await T.createWorker($('ocrLang').value);
+  try{
+    const dur = vid.duration, step = 0.5, vw = vid.videoWidth, vh = vid.videoHeight;
+    const sy = Math.round(vh*0.62), sh = vh - sy;
+    const strip = document.createElement('canvas'); strip.width = 1000; strip.height = Math.max(20, Math.round(sh*1000/vw));
+    const sctx = strip.getContext('2d');
+    const gate = document.createElement('canvas'); gate.width = 48; gate.height = 12; const gctx = gate.getContext('2d', {willReadFrequently:true});
+    const clean = t => {
+      t = (t || '').replace(/\s+/g,' ').trim();
+      const good = (t.match(/[\p{L}\p{N}]/gu) || []).length;
+      return t.length >= 3 && good/t.length >= .6 ? t : '';
+    };
+    let prev = null, text = '', samples = [];
+    for(let t = 0; t < dur && !subAbort; t += step){
+      await seek(Math.min(t, dur - 0.05));
+      gctx.drawImage(vid, 0, sy, vw, sh, 0, 0, 48, 12);
+      const d = gctx.getImageData(0,0,48,12).data; const sig = [];
+      for(let i = 0; i < d.length; i += 4) sig.push(d[i]*.3 + d[i+1]*.59 + d[i+2]*.11);
+      let diff = 999;
+      if(prev){ diff = 0; for(let i = 0; i < sig.length; i++) diff += Math.abs(sig[i]-prev[i]); diff /= sig.length; }
+      if(diff > 6){
+        sctx.drawImage(vid, 0, sy, vw, sh, 0, 0, strip.width, strip.height);
+        const r = await worker.recognize(strip);
+        text = clean(r.data.text);
+      }
+      prev = sig; samples.push({t, text});
+      if(samples.length % 4 === 0){ setStatus(`Reading subtitles from the picture… ${mmss(t)} of ${mmss(dur)}`); await new Promise(r => setTimeout(r, 0)); }
+    }
+    const out = []; let cur = null;
+    for(const sm of samples){
+      if(!sm.text){ if(cur){ cur.e = sm.t; out.push(cur); cur = null; } continue; }
+      if(cur && dice(cur.text, sm.text) >= .7){ cur.e = sm.t + step; if(sm.text.length > cur.text.length) cur.text = sm.text; }
+      else { if(cur){ cur.e = sm.t; out.push(cur); } cur = {s:sm.t, e:sm.t+step, text:sm.text}; }
+    }
+    if(cur) out.push(cur);
+    return out.filter(c => c.e - c.s >= 1);
+  } finally { await worker.terminate(); }
+}
+
+// ----- lips -----
+async function lipPass(){
+  subAbort = false; running = false; vid.pause();
+  const wasLoop = vid.loop; vid.loop = false;
+  const manual = persons.filter(p => p.manual);
+  const tracks = [];
+  try{
+    await seek(0);
+    const vw = vid.videoWidth, vh = vid.videoHeight, dur = vid.duration;
+    const d2 = (a,b) => Math.hypot((a.x-b.x)*vw, (a.y-b.y)*vh);
+    let lts = lastTs + 10000;
+    await new Promise(resolve => {
+      let finished = false;
+      const finish = () => { if(finished) return; finished = true; vid.pause(); vid.removeEventListener('ended', finish); resolve(); };
+      vid.addEventListener('ended', finish);
+      let lastShown = -5;
+      const next = fn => { if('requestVideoFrameCallback' in vid) vid.requestVideoFrameCallback(fn); else requestAnimationFrame(() => fn(0, null)); };
+      const frame = (now, meta) => {
+        if(finished) return;
+        if(subAbort){ finish(); return; }
+        const t = (meta && meta.mediaTime != null) ? meta.mediaTime : vid.currentTime;
+        if(t >= dur - 0.1){ finish(); return; }
+        if(vid.readyState >= 2){
+          lts = Math.max(performance.now(), lts + 1);
+          const r = lm.detectForVideo(vid, lts);
+          const used = new Set();
+          (r.faceLandmarks || []).forEach((f, fi) => {
+            const c = {x:f[1].x, y:f[1].y};
+            let best = null, bd = 1e9;
+            for(const tr of tracks){ if(used.has(tr) || t - tr.lastT > 1.5) continue; const dd = Math.hypot(c.x - tr.cx, c.y - tr.cy); if(dd < bd){ bd = dd; best = tr; } }
+            if(!best || bd > 0.12){
+              const n = tracks.length;
+              best = {id:'t'+n+'_'+Date.now(), name:'Person ' + String.fromCharCode(65 + n%26) + (n >= 26 ? Math.floor(n/26) : ''), thumb:makeThumb(f, vw, vh), frames:[], manual:false, cx:c.x, cy:c.y, lastT:t};
+              tracks.push(best);
+            }
+            used.add(best); best.cx = c.x; best.cy = c.y; best.lastT = t;
+            const mw = d2(f[61], f[291]) || 1;
+            const pose = poseFrom(r.facialTransformationMatrixes && r.facialTransformationMatrixes[fi]);
+            const ex = exprFrom(r.faceBlendshapes && r.faceBlendshapes[fi] && r.faceBlendshapes[fi].categories);
+            best.frames.push({t, o:d2(f[13], f[14])/mw, yaw:pose ? pose.yaw : 0, expr:ex ? ex.tags.join(', ') : ''});
+          });
+        }
+        if(t - lastShown >= 2){ lastShown = t; setStatus(`Watching the video… ${mmss(t)} of ${mmss(dur)} (${tracks.length} face track(s) so far)`); }
+        next(frame);
+      };
+      vid.playbackRate = 1; vid.muted = true;
+      vid.play().then(() => next(frame)).catch(() => finish());
+    });
+  } finally { vid.loop = wasLoop; }
+  persons = [...tracks.filter(tr => tr.frames.length >= 10), ...manual];
+}
+
+function matchCues(){
+  const MASD_T = 0.02, RANGE_T = 0.06;
+  for(const c of cues){
+    const res = [];
+    for(const p of persons){
+      if(!p.frames || !p.frames.length) continue;
+      const fr = p.frames.filter(f => f.t >= c.s && f.t <= c.e);
+      if(fr.length < 3){ res.push({p, state:'not on screen', score:0, fr}); continue; }
+      let sum = 0, mn = 1e9, mx = -1e9;
+      for(let i = 0; i < fr.length; i++){ if(i) sum += Math.abs(fr[i].o - fr[i-1].o); mn = Math.min(mn, fr[i].o); mx = Math.max(mx, fr[i].o); }
+      const masd = sum/(fr.length - 1);
+      res.push({p, state:(masd >= MASD_T && (mx - mn) >= RANGE_T) ? 'lips moving' : 'lips still', score:masd, fr});
+    }
+    c.lips = res.length ? res.map(r => `${r.p.name}: ${r.state}`).join(' · ') : 'no faces tracked';
+    const mov = res.filter(r => r.state === 'lips moving').sort((a,b) => b.score - a.score);
+    let guess = ELSE, conf = '';
+    if(mov.length){
+      guess = mov[0].p.id;
+      conf = (mov.length === 1 || mov[0].score >= 1.5*mov[1].score) ? '' : 'unsure, several moving';
+      const tags = {};
+      mov[0].fr.forEach(f => (f.expr ? f.expr.split(', ') : []).forEach(x => tags[x] = (tags[x]||0) + 1));
+      const top = Object.entries(tags).sort((a,b) => b[1]-a[1])[0];
+      c.expr = (top && top[1] >= mov[0].fr.length*0.3) ? top[0] : 'neutral';
+    } else {
+      c.expr = '';
+      conf = res.some(r => r.state === 'lips still') ? 'lips still on everyone visible' : 'nobody on screen';
+    }
+    c.conf = conf;
+    if(!c.manualWho) c.who = guess;
+  }
+}
+
+// ----- table + people -----
+function renderSub(){
+  const pbox = $('persons');
+  pbox.innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">' +
+    persons.map(p => `<div class="pcard">${p.thumb ? `<img src="${p.thumb}" alt="">` : '<span style="width:48px;text-align:center">👤</span>'}
+      <div><input type="text" data-pname="${esc(p.id)}" value="${esc(p.name)}" style="width:130px;padding:4px">
+      <div style="margin-top:3px;font-size:12px">${p.manual ? `<button type="button" data-pdel="${esc(p.id)}">remove</button>` :
+        `same person as: <select data-pmerge="${esc(p.id)}"><option value="">-</option>${persons.filter(q => q.id !== p.id && !q.manual).map(q => `<option value="${esc(q.id)}">${esc(q.name)}</option>`).join('')}</select>`}</div></div></div>`).join('') +
+    `<div class="pcard"><input type="text" id="newPerson" placeholder="Add a person not on screen" style="width:170px;padding:4px"><button type="button" id="addPerson">Add</button></div></div>`;
+
+  const opts = sel => persons.map(p => `<option value="${esc(p.id)}" ${sel === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('') +
+    `<option value="${ELSE}" ${sel === ELSE || (sel && !persons.some(p => p.id === sel) && sel !== UNK) ? 'selected' : ''}>Someone else / off-screen</option><option value="${UNK}" ${sel === UNK ? 'selected' : ''}>Unknown</option>`;
+
+  if(!cues.length){ $('subOut').innerHTML = '<p class="note">No lines yet. Load subtitles above, or press "Add blank line" to write them yourself.</p>'; return; }
+  let html = '<table><tr><th></th><th>Start (s)</th><th>End (s)</th><th>Said</th><th>Who said it</th><th>Lips</th><th>Their expression</th><th></th></tr>';
+  for(const c of cues){
+    html += `<tr data-cid="${esc(c.id)}"><td><button type="button" data-play="1" title="Jump the video here">▶</button></td>
+      <td><input type="number" step="0.1" data-f="s" value="${c.s.toFixed(1)}"></td><td><input type="number" step="0.1" data-f="e" value="${c.e.toFixed(1)}"></td>
+      <td style="min-width:200px"><input type="text" data-f="text" value="${esc(c.text)}"></td>
+      <td style="min-width:150px"><select data-f="who">${opts(c.who)}</select>${c.conf && !c.manualWho ? `<div class="note" style="margin:2px 0">${esc(c.conf)}</div>` : ''}</td>
+      <td style="font-size:12px">${esc(c.lips || '')}</td><td>${esc(c.expr || '')}</td>
+      <td><button type="button" data-del="1" title="Remove line">×</button></td></tr>`;
+  }
+  html += '</table><div class="bar" style="margin-top:8px"><button id="trCopy" type="button">Copy transcript</button><button id="trCsv" type="button">Download CSV</button></div>' +
+    '<div class="note">"Who said it" is a guess from lip movement. If the lips moved during a line, that person is probably speaking. Lips also move when chewing, smiling or laughing, and subtitles can be slightly out of sync, so check by eye with the ▶ button and fix any line by hand. Your edits are kept when you re-run matching.</div>';
+  $('subOut').innerHTML = html;
+}
+
+const cueOf = el => { const tr = el.closest('tr[data-cid]'); return tr ? cues.find(c => c.id === tr.dataset.cid) : null; };
+$('subOut').addEventListener('input', e => { const c = cueOf(e.target); if(c && e.target.dataset.f === 'text') c.text = e.target.value; });
+$('subOut').addEventListener('change', e => {
+  const c = cueOf(e.target); if(!c) return; const f = e.target.dataset.f;
+  if(f === 's' || f === 'e'){
+    const v = parseFloat(e.target.value); if(isFinite(v)) c[f] = v;
+    if(persons.some(p => p.frames && p.frames.length)) matchCues();
+    renderSub();
+  } else if(f === 'who'){ c.who = e.target.value; c.manualWho = true; }
+});
+$('subOut').addEventListener('click', e => {
+  const c = cueOf(e.target);
+  if(e.target.dataset.play && c){ vid.currentTime = c.s; vid.play().catch(()=>{}); setTimeout(() => vid.pause(), Math.max(500, (c.e - c.s)*1000)); }
+  else if(e.target.dataset.del && c){ cues = cues.filter(x => x !== c); renderSub(); }
+  else if(e.target.id === 'trCopy'){
+    const txt = cues.map(c => `[${mmss(c.s)}] ${nameOf(c.who)}: ${c.text}`).join('\n');
+    navigator.clipboard.writeText(txt).then(() => setStatus('Transcript copied.')).catch(() => setStatus('Browser blocked copying. Use Download CSV.'));
+  } else if(e.target.id === 'trCsv'){
+    const q = v => '"' + String(v).replace(/"/g,'""') + '"';
+    const csv = 'start_s,end_s,who,said,lips,expression\n' + cues.map(c => [c.s.toFixed(1), c.e.toFixed(1), q(nameOf(c.who)), q(c.text), q(c.lips||''), q(c.expr||'')].join(',')).join('\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'})); a.download = 'transcript.csv'; a.click();
+  }
+});
+$('persons').addEventListener('change', e => {
+  const pid = e.target.dataset.pname, mid = e.target.dataset.pmerge;
+  if(pid){ const p = persons.find(x => x.id === pid); if(p){ p.name = e.target.value.trim() || p.name; renderSub(); } }
+  else if(mid && e.target.value){
+    const from = persons.find(x => x.id === mid), to = persons.find(x => x.id === e.target.value);
+    if(from && to){
+      to.frames = [...(to.frames||[]), ...(from.frames||[])].sort((a,b) => a.t - b.t);
+      persons = persons.filter(x => x !== from);
+      cues.forEach(c => { if(c.who === from.id) c.who = to.id; });
+      matchCues(); renderSub();
+    }
+  }
+});
+$('persons').addEventListener('click', e => {
+  if(e.target.dataset.pdel){ const id = e.target.dataset.pdel; persons = persons.filter(p => p.id !== id); cues.forEach(c => { if(c.who === id) c.who = ELSE; }); renderSub(); }
+  else if(e.target.id === 'addPerson'){
+    const inp = $('newPerson'), nm = inp.value.trim(); if(!nm) return;
+    persons.push({id:'m'+Date.now(), name:nm, thumb:null, frames:[], manual:true}); renderSub();
+  }
+});
+
+// ----- buttons -----
+async function withBusy(fn){
+  const btns = ['subFileBtn','subEmbBtn','subOcrBtn','subSpBtn','subAddBtn','lipBtn'].map($);
+  btns.forEach(b => b.disabled = true); $('subStop').disabled = false; subAbort = false;
+  running = false; vid.pause();
+  try{ await fn(); }catch(e){ setStatus('Failed: ' + e.message); }
+  finally{ btns.forEach(b => b.disabled = false); $('subStop').disabled = true; }
+}
+$('subStop').onclick = () => { subAbort = true; };
+$('subFileBtn').onclick = () => $('subFile').click();
+$('subFile').onchange = async e => {
+  const f = e.target.files[0]; if(!f) return;
+  const list = parseSubs(await f.text());
+  setCues(list, 'the subtitle file'); e.target.value = '';
+};
+$('subEmbBtn').onclick = () => withBusy(async () => {
+  const list = await readEmbedded();
+  if(!list.length) setStatus('No built-in subtitle track that this browser can read. Try a .srt/.vtt file, the OCR option, or speech.');
+  else setCues(list, 'the built-in subtitles');
+});
+$('subOcrBtn').onclick = () => withBusy(async () => { const l = await ocrCues(); setCues(l, 'the picture (OCR)'); if(subAbort) setStatus('Stopped early, only part of the video was read.'); });
+$('subSpBtn').onclick = () => withBusy(async () => {
+  const ch = await transcribe(lastBlob, $('subSpModel').value, $('subSpLang').value);
+  setCues(ch.map(c => ({s:c.s, e:Math.max(c.e, c.s + 1), text:c.text})), 'speech recognition');
+});
+$('subAddBtn').onclick = () => {
+  const t = vid.currentTime || 0;
+  cues.push({id:'c'+Date.now(), s:t, e:t + 2, text:'', who:'', conf:'', lips:'', expr:'', manualWho:false});
+  cues.sort((a,b) => a.s - b.s);
+  if(persons.some(p => p.frames && p.frames.length)) matchCues();
+  renderSub();
+};
+$('lipBtn').onclick = () => withBusy(async () => {
+  if(curMode !== 'VIDEO'){ setStatus('Load a video first.'); return; }
+  await lipPass();
+  matchCues(); renderSub();
+  setStatus(subAbort ? 'Stopped early.' : `Found ${persons.filter(p => !p.manual).length} face track(s). Rename them, merge duplicates, and fix any wrong "who said it".`);
+});
+
 // ---------- profiles ----------
 const LS = 'fm_profiles_v1';
 let profiles = {}, activeId = '';
@@ -674,7 +1151,7 @@ function toWork(srcEl, sw, sh, deg){
 
 async function useImage(url){
   stopLoop();
-  vid.style.display = 'none'; img.style.display = 'block'; $('stage').style.display = 'block';
+  vid.style.display = 'none'; img.style.display = 'block'; $('stage').style.display = 'block'; $('tlBox').style.display = 'none'; $('subBox').style.display = 'none';
   const tmp = new Image(); tmp.src = url; await tmp.decode();
   if(curMode !== 'IMAGE'){ await lm.setOptions({runningMode:'IMAGE'}); curMode = 'IMAGE'; }
   setStatus('Analysing…');
@@ -697,7 +1174,7 @@ async function useImage(url){
 }
 
 async function useVideo(url){
-  img.style.display = 'none'; vid.style.display = 'block'; $('stage').style.display = 'block';
+  img.style.display = 'none'; vid.style.display = 'block'; $('stage').style.display = 'block'; $('tlBox').style.display = 'block'; $('tlOut').innerHTML = ''; $('subBox').style.display = 'block'; cues = []; persons = []; $('subOut').innerHTML = ''; $('persons').innerHTML = '';
   vid.src = url;
   await new Promise((ok,no)=>{ vid.onloadeddata = ok; vid.onerror = ()=>no(new Error('video failed to load')); });
   cv.width = vid.videoWidth; cv.height = vid.videoHeight;
@@ -716,7 +1193,7 @@ async function useVideo(url){
 
 async function handleBlob(blob){
   if(!lm){ setStatus('Model not ready yet.'); return; }
-  const url = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(blob); lastBlob = blob;
   try{
     if(blob.type.startsWith('video/')) await useVideo(url);
     else if(blob.type.startsWith('image/')) await useImage(url);
