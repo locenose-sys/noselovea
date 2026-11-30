@@ -106,6 +106,12 @@
   </div>
   <div id="persons"></div>
   <div id="subOut" class="tblwrap"></div>
+  <div class="bar" style="margin-top:12px">
+    <button id="roleBtn" type="button"><b>Analyse roles and dynamics</b></button>
+    <label class="note"><input type="checkbox" id="roleLoud" checked> use voice loudness (reads the audio)</label>
+  </div>
+  <p class="note">Uses the transcript above, including your edits to "who said it". Run it again after you fix the speakers.</p>
+  <div id="roleOut"></div>
 </div>
 <div id="tlBox" style="display:none;border:1px solid #8886;border-radius:10px;padding:12px 14px;margin-top:10px">
   <h3 style="font-size:15px;margin:0 0 6px">Video timeline: expressions, head movement, speech, rough actions</h3>
@@ -956,6 +962,169 @@ $('lipBtn').onclick = () => withBusy(async () => {
   setStatus(subAbort ? 'Stopped early.' : `Found ${persons.filter(p => !p.manual).length} face track(s). Rename them, merge duplicates, and fix any wrong "who said it".`);
 });
 
+// ---------- roles and dynamics ----------
+let loud = null, loudBlob = null;
+async function getLoud(){
+  if(loudBlob === lastBlob) return loud;
+  loudBlob = lastBlob; loud = null;
+  try{
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await ac.decodeAudioData(await lastBlob.arrayBuffer());
+    const ch = buf.getChannelData(0), win = Math.round(buf.sampleRate*0.5), rms = [];
+    for(let i = 0; i + win <= ch.length; i += win){ let sum = 0; for(let j = i; j < i + win; j++) sum += ch[j]*ch[j]; rms.push(Math.sqrt(sum/win)); }
+    loud = {step:0.5, rms};
+  }catch(e){ loud = null; }
+  return loud;
+}
+function loudSegments(l){
+  if(!l) return [];
+  const v = l.rms.filter(x => x > 0.003); if(v.length < 4) return [];
+  const m = v.reduce((a,b) => a+b, 0)/v.length, sd = Math.sqrt(v.reduce((a,b) => a + (b-m)**2, 0)/v.length), thr = m + 1.5*sd;
+  const out = []; let st = -1;
+  for(let i = 0; i <= l.rms.length; i++){
+    const hot = i < l.rms.length && l.rms[i] >= thr;
+    if(hot && st < 0) st = i;
+    if(!hot && st >= 0){ if(i - st >= 2) out.push({s:st*l.step, e:i*l.step}); st = -1; }
+  }
+  return out;
+}
+const PAL = ['#2a9d8f','#e76f51','#457b9d','#e9c46a','#9b5de5','#f15bb5','#06d6a0','#8d99ae','#ff9f1c','#118ab2'];
+
+async function analyseRoles(){
+  if(!cues.length){ setStatus('Add or load some lines first.'); return; }
+  const dur = vid.duration; if(!isFinite(dur) || dur <= 0){ setStatus('Video length unknown.'); return; }
+  const btn = $('roleBtn'); btn.disabled = true;
+  try{
+    const sorted = cues.filter(c => c.e > c.s).sort((a,b) => a.s - b.s);
+    const who = c => c.who || ELSE;
+    const sp = {};
+    const get = id => sp[id] || (sp[id] = {id, talk:0, turns:0, longest:0, segs:[]});
+    sorted.forEach(c => { const x = get(who(c)); x.talk += c.e - c.s; x.segs.push(c); });
+    persons.forEach(p => get(p.id));
+    // turns
+    const turns = [];
+    for(const c of sorted){
+      const w = who(c), last = turns[turns.length-1];
+      if(last && last.w === w && c.s - last.e < 1.5) last.e = Math.max(last.e, c.e);
+      else turns.push({w, s:c.s, e:c.e});
+    }
+    turns.forEach(t => { const x = get(t.w); x.turns++; x.longest = Math.max(x.longest, t.e - t.s); });
+    const totalTalk = Object.values(sp).reduce((a,x) => a + x.talk, 0) || 1;
+
+    // screen + activity
+    const info = {};
+    for(const p of persons){
+      const fr = p.frames || []; let screen = 0, yawSum = 0, yawT = 0;
+      for(let i = 1; i < fr.length; i++){
+        const g = fr[i].t - fr[i-1].t;
+        if(g > 0 && g <= 1){ screen += g; yawSum += Math.abs(fr[i].yaw - fr[i-1].yaw); yawT += g; }
+      }
+      const runs = []; fr.forEach(f => { const l = runs[runs.length-1]; if(l && l.v === f.expr) l.n++; else runs.push({v:f.expr, n:1}); });
+      const stable = runs.filter(r => r.n >= 3); let changes = 0;
+      for(let i = 1; i < stable.length; i++) if(stable[i].v !== stable[i-1].v) changes++;
+      info[p.id] = {screen, yawRate: yawT ? yawSum/yawT : 0, exprRate: screen ? changes/(screen/60) : 0, has: fr.length > 0};
+    }
+    const maxYaw = Math.max(0, ...Object.values(info).map(i => i.yawRate)), maxEx = Math.max(0, ...Object.values(info).map(i => i.exprRate));
+    Object.values(info).forEach(i => { i.act = ((maxYaw ? i.yawRate/maxYaw : 0) + (maxEx ? i.exprRate/maxEx : 0))/2; });
+
+    const ids = Object.keys(sp).sort((a,b) => sp[b].talk - sp[a].talk);
+    const topTalker = ids.find(id => sp[id].talk > 0 && id !== ELSE && id !== UNK);
+    const rows = ids.map(id => {
+      const x = sp[id], T = x.talk/totalTalk, inf = info[id], S = inf && inf.has ? inf.screen/dur : null, A = inf && inf.has ? inf.act : null;
+      let role, why;
+      if(id === ELSE || id === UNK){ role = 'off-screen / unidentified voice'; why = 'not a tracked face'; }
+      else if(T >= .30 || (id === topTalker && T >= .15)){ role = 'main voice'; why = 'talks the most'; }
+      else if(T >= .10){ role = 'supporting'; why = 'talks a fair amount'; }
+      else if(S !== null && S >= .4 && A < .5){ role = 'background'; why = 'on screen a lot, little talk or action'; }
+      else if(S !== null && S >= .4){ role = 'active but quiet'; why = 'moves and reacts a lot, rarely speaks'; }
+      else if(S === null){ role = 'minor voice'; why = 'little talk, no face tracked'; }
+      else { role = 'brief / minor'; why = 'little talk, little time on screen'; }
+      if(role !== 'background' && S !== null && A >= .7 && !role.includes('off-screen')) why += '; very active on screen (foreground)';
+      return {id, x, T, S, A, role, why};
+    });
+
+    // went quiet
+    const quietThr = Math.max(10, dur*0.08), quiet = [];
+    for(const id of ids){
+      if(id === ELSE || id === UNK) continue;
+      const tt = turns.filter(t => t.w === id).sort((a,b) => a.s - b.s); if(!tt.length) continue;
+      const p = persons.find(q => q.id === id);
+      const onScreen = (a, b) => { if(!p || !p.frames) return 0; const n = p.frames.filter(f => f.t >= a && f.t <= b).length; return n; };
+      for(let i = 0; i <= tt.length; i++){
+        const from = tt[i-1] ? tt[i-1].e : null, to = tt[i] ? tt[i].s : dur;
+        if(from === null) continue;
+        if(to - from >= quietThr){
+          const seen = onScreen(from, to) >= 5;
+          quiet.push({id, from, to, end: i === tt.length, seen});
+        }
+      }
+    }
+
+    // moments
+    const moments = [];
+    for(let i = 0; i < sorted.length; i++) for(let j = i+1; j < sorted.length; j++){
+      const a = sorted[i], b = sorted[j]; if(b.s >= a.e) break;
+      if(who(a) !== who(b)){ const ov = Math.min(a.e, b.e) - b.s; if(ov >= 0.3) moments.push({t:b.s, e:Math.min(a.e,b.e), type:'overlap', note:`${nameOf(who(a))} and ${nameOf(who(b))} talk at the same time`}); }
+    }
+    const changes = []; for(let i = 1; i < turns.length; i++) if(turns[i].w !== turns[i-1].w && turns[i].s - turns[i-1].e <= 1.0) changes.push(turns[i].s);
+    let last = -99;
+    for(let i = 0; i < changes.length; i++){
+      const w = changes.filter(c => c >= changes[i] && c <= changes[i] + 12);
+      if(w.length >= 4 && changes[i] > last + 12){ moments.push({t:changes[i], e:w[w.length-1], type:'rapid back-and-forth', note:`${w.length} quick speaker changes in ${(w[w.length-1]-changes[i]).toFixed(0)} s`}); last = changes[i]; }
+    }
+    let loudNote = '';
+    if($('roleLoud').checked){
+      setStatus('Reading the audio loudness…');
+      const l = await getLoud();
+      if(!l) loudNote = 'Could not read the audio, so loudness was skipped.';
+      else loudSegments(l).forEach(g => {
+        const cue = sorted.find(c => c.s <= (g.s+g.e)/2 && c.e >= (g.s+g.e)/2);
+        moments.push({t:g.s, e:g.e, type:'loud', note: cue ? `louder than usual while ${nameOf(who(cue))} talks` : 'louder than usual'});
+      });
+    }
+    moments.sort((a,b) => a.t - b.t);
+
+    // render
+    let html = '<h3 style="font-size:15px;margin:12px 0 6px">Who dominates</h3><div class="tblwrap"><table><tr><th>Person</th><th>Talk time</th><th>Share</th><th>Turns</th><th>Longest</th><th>On screen</th><th>Moves / reacts</th><th>Role</th></tr>';
+    for(const r of rows){
+      html += `<tr><td>${esc(nameOf(r.id))}</td><td>${r.x.talk.toFixed(0)} s</td><td>${Math.round(r.T*100)}%</td><td>${r.x.turns}</td><td>${r.x.longest.toFixed(0)} s</td>` +
+        `<td>${r.S === null ? '-' : Math.round(r.S*100) + '%'}</td><td>${r.A === null ? '-' : (r.A >= .7 ? 'high' : r.A >= .4 ? 'medium' : 'low')}</td><td><b>${esc(r.role)}</b><div class="note" style="margin:0">${esc(r.why)}</div></td></tr>`;
+    }
+    html += '</table></div>';
+
+    html += '<h3 style="font-size:15px;margin:12px 0 6px">Went quiet</h3>';
+    html += quiet.length ? '<ul>' + quiet.map(q => `<li><b>${esc(nameOf(q.id))}</b> stopped talking at ${mmss(q.from)} and stayed silent ${q.end ? 'until the end' : 'until ' + mmss(q.to)} (${(q.to-q.from).toFixed(0)} s). ${q.seen ? 'Still on screen during that time.' : 'Mostly not on screen during that time.'} <button type="button" data-jump="${q.from}">▶</button></li>`).join('') + '</ul>'
+      : `<p class="note">Nobody went silent for ${quietThr.toFixed(0)} s or more after talking.</p>`;
+
+    html += '<h3 style="font-size:15px;margin:12px 0 6px">Overlap and loud moments (possible tense parts)</h3>';
+    html += moments.length ? '<ul>' + moments.map(m => `<li>${mmss(m.t)} <b>${m.type}</b>: ${esc(m.note)} <button type="button" data-jump="${m.t}">▶</button></li>`).join('') + '</ul>'
+      : '<p class="note">None found.</p>';
+    if(loudNote) html += `<p class="note warn">${esc(loudNote)}</p>`;
+    html += '<div class="note">These are only counts of overlapping talk, quick exchanges and louder audio. They can show where something heated might be happening, but they cannot confirm tension or any feeling. Watch those moments to judge.</div>';
+
+    // timeline
+    const colour = id => id === ELSE ? '#999' : id === UNK ? '#bbb' : PAL[Math.max(0, ids.filter(i => i !== ELSE && i !== UNK).indexOf(id)) % PAL.length];
+    html += '<h3 style="font-size:15px;margin:12px 0 6px">Who is talking over time</h3><div id="tlBars">';
+    for(const id of ids){
+      html += `<div class="note" style="margin:6px 0 1px">${esc(nameOf(id))}</div><div data-bar="1" style="position:relative;height:16px;background:#8882;cursor:pointer">` +
+        sp[id].segs.map(c => `<div title="${esc(mmss(c.s) + ' ' + c.text)}" style="position:absolute;left:${(c.s/dur*100).toFixed(2)}%;width:${Math.max(0.3, (c.e-c.s)/dur*100).toFixed(2)}%;height:100%;background:${colour(id)}"></div>`).join('') + '</div>';
+    }
+    const mc = {overlap:'#d62828', 'rapid back-and-forth':'#f77f00', loud:'#6a040f'};
+    html += '<div class="note" style="margin:6px 0 1px">Overlap / rapid / loud moments</div><div data-bar="1" style="position:relative;height:16px;background:#8882;cursor:pointer">' +
+      moments.map(m => `<div title="${esc(mmss(m.t) + ' ' + m.type)}" style="position:absolute;left:${(m.t/dur*100).toFixed(2)}%;width:${Math.max(0.5, ((m.e||m.t)-m.t)/dur*100).toFixed(2)}%;height:100%;background:${mc[m.type]}"></div>`).join('') + '</div></div>' +
+      '<div class="note">Click a bar to jump the video there. Red = overlapping talk, orange = rapid back-and-forth, dark red = louder audio.</div>';
+    $('roleOut').innerHTML = html;
+    setStatus('Roles and dynamics ready.');
+  }catch(e){ setStatus('Analysis failed: ' + e.message); }
+  finally{ btn.disabled = false; }
+}
+$('roleBtn').onclick = analyseRoles;
+$('roleOut').addEventListener('click', e => {
+  if(e.target.dataset.jump){ vid.currentTime = parseFloat(e.target.dataset.jump); return; }
+  const bar = e.target.closest('[data-bar]');
+  if(bar){ const r = bar.getBoundingClientRect(); vid.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left)/r.width))*vid.duration; }
+});
+
 // ---------- profiles ----------
 const LS = 'fm_profiles_v1';
 let profiles = {}, activeId = '';
@@ -1174,7 +1343,7 @@ async function useImage(url){
 }
 
 async function useVideo(url){
-  img.style.display = 'none'; vid.style.display = 'block'; $('stage').style.display = 'block'; $('tlBox').style.display = 'block'; $('tlOut').innerHTML = ''; $('subBox').style.display = 'block'; cues = []; persons = []; $('subOut').innerHTML = ''; $('persons').innerHTML = '';
+  img.style.display = 'none'; vid.style.display = 'block'; $('stage').style.display = 'block'; $('tlBox').style.display = 'block'; $('tlOut').innerHTML = ''; $('subBox').style.display = 'block'; cues = []; persons = []; $('subOut').innerHTML = ''; $('persons').innerHTML = ''; $('roleOut').innerHTML = '';
   vid.src = url;
   await new Promise((ok,no)=>{ vid.onloadeddata = ok; vid.onerror = ()=>no(new Error('video failed to load')); });
   cv.width = vid.videoWidth; cv.height = vid.videoHeight;
