@@ -200,12 +200,21 @@ async function aiLoad() {
   })();
   try { return await aiLoading; } catch (e) { aiLoading = null; aiFailed = true; aiLabel("AI voice: unavailable"); console.warn("AI voice failed", e); return null; }
 }
-async function aiSynth(text) {
-  if (aiCache.has(text)) return aiCache.get(text);
-  const out = await aiTts.generate(text, { voice: AI_VOICE });
-  const rec = { data: out.audio, sr: out.sampling_rate };
-  aiCache.set(text, rec); if (aiCache.size > 6) aiCache.delete(aiCache.keys().next().value);
-  return rec;
+let aiChain = Promise.resolve();
+const aiInflight = new Map();
+function aiSynth(text) {
+  if (aiCache.has(text)) return Promise.resolve(aiCache.get(text));
+  if (aiInflight.has(text)) return aiInflight.get(text);
+  // one sentence at a time: the model session cannot run two at once
+  const p = aiChain = aiChain.catch(() => {}).then(async () => {
+    if (aiCache.has(text)) return aiCache.get(text);
+    const out = await aiTts.generate(text, { voice: AI_VOICE });
+    const rec = { data: out.audio, sr: out.sampling_rate };
+    aiCache.set(text, rec); if (aiCache.size > 8) aiCache.delete(aiCache.keys().next().value);
+    return rec;
+  });
+  aiInflight.set(text, p); p.finally(() => aiInflight.delete(text)).catch(() => {});
+  return p;
 }
 function aiStop() { if (aiSrc) { try { aiSrc.onended = null; aiSrc.stop(); } catch (e) {} aiSrc = null; } }
 async function aiSpeak(i, token) {
