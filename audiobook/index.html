@@ -7,6 +7,8 @@
   <meta name="theme-color" content="#17231f" />
   
   <meta name="description" content="An offline-first History–Polity Atlas episode and audiobook library." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>History–Polity + Environment–SciTech + Geography–Economy Atlas — 177 episodes</title>
   <meta name="claude:search" content="A reading and listening library of 177 long-form UPSC history, polity, environment, sci-tech, geography and economy episode scripts built from NCERT material. Search the full text, filter by topic, open an episode to read it, or play it with a read-aloud voice. Looks like a podcast app with episode cards.">
   <link rel="stylesheet" href="style.css" />
@@ -113,6 +115,7 @@
       <div class="progress-row"><span id="elapsed">00:00</span><input type="range" id="progress" min="0" max="100" value="0" aria-label="Seek"><span id="duration">READ ALOUD</span></div>
     </div>
     <div class="player-options">
+      <button id="aiBtn" class="speed-btn" title="Natural AI voice (downloads ~90 MB once)">AI voice: off</button>
       <button id="speedBtn" class="speed-btn">1.0×</button>
       <button id="queueBtn" title="Open episode details">☷</button>
       <button id="playerExpand" title="Expand player">⌃</button>

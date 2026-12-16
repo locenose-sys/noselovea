@@ -149,7 +149,7 @@ function chunkText(text) {
 }
 
 function hardStop() {
-  voiceToken++;
+  voiceToken++; aiStop();
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   media.pause();
 }
@@ -158,7 +158,7 @@ let usingBuiltin = false;
 const BUILTIN_AUDIO = false;   // set true only if you ship audio/epNN.mp3 next to the app
 const builtinSrc = id => (window.EMBEDDED_AUDIO && window.EMBEDDED_AUDIO[id]) || `audio/ep${pad(id)}.mp3`;
 function startVoice(e, id, opts) {
-  if (!("speechSynthesis" in window)) { alert("Read-aloud is not supported by this browser. Upload an audiobook file in the Audiobook tab instead."); return; }
+  if (!aiOn && !("speechSynthesis" in window)) { alert("Read-aloud is not supported by this browser. Upload an audiobook file in the Audiobook tab instead."); return; }
   mode = "voice"; usingBuiltin = false; chunks = chunkText(e.story);
   const saved = opts.fromStart ? 0 : getPos(id);
   chunkIdx = saved > 0 && saved < chunks.length ? saved : 0;
@@ -181,11 +181,62 @@ async function startEpisode(id, opts = {}) {
   render(); updateProgressUI();
 }
 
+
+/* ---------- AI voice (Kokoro, runs in the browser) ---------- */
+let aiOn = store.get("hp_ai", "0") === "1", aiTts = null, aiLoading = null, aiFailed = false, aiCtx = null, aiSrc = null;
+const AI_VOICE = "bm_george";   // British male; set to af_heart, am_michael etc. for others
+const aiCache = new Map();
+function aiLabel(t) { const b = $("#aiBtn"); if (b) b.textContent = t || (aiOn && !aiFailed ? "AI voice: on" : "AI voice: off"); }
+async function aiLoad() {
+  if (aiTts) return aiTts;
+  if (aiLoading) return aiLoading;
+  aiLoading = (async () => {
+    aiLabel("AI voice: loading…");
+    const { KokoroTTS } = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1.2.0/dist/kokoro.web.js");
+    const dev = navigator.gpu ? "webgpu" : "wasm";
+    try { aiTts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: dev === "webgpu" ? "fp32" : "q8", device: dev }); }
+    catch (e) { if (dev === "webgpu") aiTts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", { dtype: "q8", device: "wasm" }); else throw e; }
+    aiLabel(); return aiTts;
+  })();
+  try { return await aiLoading; } catch (e) { aiLoading = null; aiFailed = true; aiLabel("AI voice: unavailable"); console.warn("AI voice failed", e); return null; }
+}
+async function aiSynth(text) {
+  if (aiCache.has(text)) return aiCache.get(text);
+  const out = await aiTts.generate(text, { voice: AI_VOICE });
+  const rec = { data: out.audio, sr: out.sampling_rate };
+  aiCache.set(text, rec); if (aiCache.size > 6) aiCache.delete(aiCache.keys().next().value);
+  return rec;
+}
+function aiStop() { if (aiSrc) { try { aiSrc.onended = null; aiSrc.stop(); } catch (e) {} aiSrc = null; } }
+async function aiSpeak(i, token) {
+  try {
+    const tts = await aiLoad();
+    if (token !== voiceToken) return;
+    if (!tts) { aiOn = false; speakBrowser(i, token); return; }
+    $("#playerSub").textContent = `EPISODE ${pad(currentId)} · AI voice`;
+    const rec = await aiSynth(chunks[i]);
+    if (token !== voiceToken) return;
+    if (i + 1 < chunks.length) aiSynth(chunks[i + 1]).catch(() => {});   // prepare the next sentence while this one plays
+    aiCtx = aiCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (aiCtx.state === "suspended") await aiCtx.resume();
+    const buf = aiCtx.createBuffer(1, rec.data.length, rec.sr); buf.copyToChannel(rec.data, 0);
+    aiStop(); const s = aiCtx.createBufferSource(); s.buffer = buf; s.playbackRate.value = currentRate; s.connect(aiCtx.destination);
+    s.onended = () => { if (token === voiceToken) speakFrom(i + 1); };
+    aiSrc = s; s.start(); setPlaying(true); updateProgressUI();
+  } catch (e) { console.warn("AI voice error", e); if (token === voiceToken) { aiOn = false; aiFailed = true; aiLabel("AI voice: unavailable"); speakBrowser(i, token); } }
+}
+
 function speakFrom(i) {
   const token = ++voiceToken;
-  speechSynthesis.cancel();
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  aiStop();
   if (i >= chunks.length) { episodeEnded(); return; }
   chunkIdx = i; setPos(currentId, i);
+  if (aiOn && !aiFailed) { setPlaying(true); updateProgressUI(); aiSpeak(i, token); return; }
+  speakBrowser(i, token);
+}
+function speakBrowser(i, token) {
+  if (!("speechSynthesis" in window)) return;
   setTimeout(() => {
     if (token !== voiceToken) return;
     const u = new SpeechSynthesisUtterance(chunks[i]);
@@ -206,7 +257,7 @@ function episodeEnded() {
 
 function pausePlayback() {
   if (mode === "file") media.pause();
-  else if (mode === "voice") { voiceToken++; speechSynthesis.cancel(); setPlaying(false); }  // works on Android too, where pause() is unreliable
+  else if (mode === "voice") { voiceToken++; aiStop(); if ("speechSynthesis" in window) speechSynthesis.cancel(); setPlaying(false); }  // works on Android too, where pause() is unreliable
 }
 function resumePlayback() {
   if (mode === "file") media.play().catch(() => setPlaying(false));
@@ -253,6 +304,13 @@ $("#progress").addEventListener("change", () => { if (mode === "voice") { const 
 
 $("#playBtn").onclick = togglePlay; $("#stopBtn").onclick = stopPlayback;
 $("#prevBtn").onclick = () => stepEpisode(-1); $("#nextBtn").onclick = () => stepEpisode(1);
+
+aiLabel();
+$("#aiBtn").onclick = () => {
+  aiOn = !aiOn; if (aiOn) aiFailed = false; store.set("hp_ai", aiOn ? "1" : "0"); aiLabel();
+  if (aiOn) aiLoad();
+  if (mode === "voice" && playing) { const i = chunkIdx; hardStop(); speakFrom(i); }
+};
 $("#speedBtn").textContent = currentRate + "×";
 $("#speedBtn").onclick = () => {
   currentRate = RATES[(RATES.indexOf(currentRate) + 1) % RATES.length];
