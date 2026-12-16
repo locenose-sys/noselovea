@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>try{var t=localStorage.getItem("hp_theme");if(!t&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)t="dark";if(t==="dark"||t==="eye")document.documentElement.setAttribute("data-theme",t);var f=localStorage.getItem("hp_fs");if(f)document.documentElement.style.setProperty("--fs",f+"px")}catch(e){}</script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#17231f" />
+  
+  <meta name="description" content="An offline-first History–Polity Atlas episode and audiobook library." />
+  <title>History–Polity + Environment–SciTech + Geography–Economy Atlas — 177 episodes</title>
+  <meta name="claude:search" content="A reading and listening library of 177 long-form UPSC history, polity, environment, sci-tech, geography and economy episode scripts built from NCERT material. Search the full text, filter by topic, open an episode to read it, or play it with a read-aloud voice. Looks like a podcast app with episode cards.">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" id="brandMark">H<span>·</span>P</div>
+        <div><strong id="brandName">History–Polity</strong><small>ATLAS AUDIO LIBRARY</small></div>
+      </div>
+      <div class="library-label">GROUPS</div>
+      <div class="group-switch">
+        <button class="grp-btn active" data-group="A"><i>A</i> History–Polity <b>77</b></button>
+        <button class="grp-btn" data-group="B"><i>B</i> Environment–Sci-Tech <b>50</b></button>
+        <button class="grp-btn" data-group="C"><i>C</i> Geography–Economy <b>50</b></button>
+      </div>
+      <div class="library-label">YOUR LIBRARY</div>
+      <button class="nav-item active" data-filter="all"><span>▦</span> All episodes <b id="allCount">77</b></button>
+      <button class="nav-item" data-filter="unplayed"><span>◷</span> Not played</button>
+      <button class="nav-item" data-filter="saved"><span>♡</span> Favourites</button>
+      <div class="sidebar-bottom">
+        <div class="storage-card">
+          <div class="storage-icon">▤</div>
+          <strong>Your private library</strong>
+          <p>Episodes and uploaded audio are saved in this browser on this device.</p>
+          <small id="storageStatus">Local storage enabled</small>
+        </div>
+        <div class="sidebar-foot">Built for connected NCERT learning</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="crumb">LIBRARY <span>/</span> EPISODES</div>
+        <div class="top-actions">
+          <button class="ghost-btn theme-btn" id="themeBtn" aria-label="Change theme">◐ Light</button>
+          <span class="connection-status" id="connectionStatus" role="status">● Checking connection</span>
+          <button class="ghost-btn" id="exportBtn">Export library</button>
+          <label class="ghost-btn import-label">Add audio files<input type="file" id="bulkAudio" accept="audio/*,.mp3,.m4a,.wav,.ogg" multiple hidden></label>
+          <label class="ghost-btn import-label">Import episodes<input type="file" id="importInput" accept=".json,application/json" hidden></label>
+        </div>
+      </header>
+
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow" id="heroEyebrow">18 NCERT BOOKS · CLASS 6–12</div>
+          <h1 id="heroH1">History is better<br><em>when stories connect.</em></h1>
+          <p id="heroP">Your documentary-style learning episodes, with read-aloud playback and a place to keep your own audiobook files.</p>
+          <div class="hero-stats">
+            <div><strong id="heroCount">77</strong><span>EPISODES</span></div>
+            <div><strong id="stat2n">18</strong><span id="stat2l">NCERT BOOKS</span></div>
+            <div><strong>01</strong><span>CONNECTED ATLAS</span></div>
+          </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+          <div class="book book-back"></div><div class="book book-front"><span id="heroBook">H·P</span><small>THE<br>ATLAS</small></div>
+          <div class="sound-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+      </section>
+
+      <section class="continue-section" id="continueSection">
+        <div class="section-heading"><div><div class="eyebrow">PICK UP WHERE YOU LEFT OFF</div><h2>Continue listening</h2></div></div>
+        <div class="continue-card" id="continueCard"></div>
+      </section>
+
+      <section class="episodes-section">
+        <div class="section-heading">
+          <div><div class="eyebrow">THE COLLECTION</div><h2 id="listTitle">All episodes</h2></div>
+          <div class="search-wrap"><span>⌕</span><input id="searchInput" type="search" placeholder="Search episodes, people, themes…" /></div>
+        </div>
+        <div class="filter-row">
+          <button class="chip active" data-topic="all">All topics</button>
+          <button class="chip" data-topic="history" data-grp="A">History</button>
+          <button class="chip" data-topic="polity" data-grp="A">Polity</button>
+          <button class="chip" data-topic="society" data-grp="A">Society</button>
+          <button class="chip" data-topic="international" data-grp="A">World & IR</button>
+          <button class="chip" data-topic="environment" data-grp="B" hidden>Environment</button>
+          <button class="chip" data-topic="scitech" data-grp="B" hidden>Sci-Tech</button>
+          <button class="chip" data-topic="geography" data-grp="C" hidden>Geography</button>
+          <button class="chip" data-topic="economy" data-grp="C" hidden>Economy</button>
+        </div>
+        <div class="episode-grid" id="episodeGrid"></div>
+        <div class="empty-state" id="emptyState" hidden>No episodes match this search. Try another keyword.</div>
+      </section>
+
+      <footer>HISTORY–POLITY ATLAS <span>·</span> Your study library stays on this device unless you export it.</footer>
+    </main>
+  </div>
+
+  <div class="player" id="player">
+    <div class="player-episode">
+      <div class="mini-cover" id="playerCover">01</div>
+      <div class="player-meta"><strong id="playerTitle">Select an episode</strong><small id="playerSub">Your listening session</small></div>
+    </div>
+    <div class="player-controls">
+      <div class="control-buttons">
+        <button id="prevBtn" title="Previous episode">|‹</button>
+        <button class="play-btn" id="playBtn" title="Play or pause">▶</button>
+        <button id="stopBtn" title="Stop">■</button>
+        <button id="nextBtn" title="Next episode">›|</button>
+      </div>
+      <div class="progress-row"><span id="elapsed">00:00</span><input type="range" id="progress" min="0" max="100" value="0" aria-label="Seek"><span id="duration">READ ALOUD</span></div>
+    </div>
+    <div class="player-options">
+      <button id="speedBtn" class="speed-btn">1.0×</button>
+      <button id="queueBtn" title="Open episode details">☷</button>
+      <button id="playerExpand" title="Expand player">⌃</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="episodeModal" hidden>
+    <section class="episode-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button class="close-modal" id="closeModal" aria-label="Close">×</button>
+      <div class="modal-top">
+        <div class="modal-cover" id="modalCover">01</div>
+        <div><div class="eyebrow" id="modalEyebrow">EPISODE</div><h2 id="modalTitle"></h2><p id="modalDescription"></p></div>
+      </div>
+      <div class="modal-actions">
+        <button class="primary-btn" id="modalPlay">▶ Listen to episode</button>
+        <button class="secondary-btn" id="favBtn">♡ Save favourite</button>
+      </div>
+      <div class="modal-tabs"><button class="tab active" data-tab="story">Story / transcript</button><button class="tab" data-tab="audio">Audiobook file</button></div>
+      <div class="tab-panel" id="storyPanel">
+        <div class="story-tools"><span id="wordCount"></span><span class="fs-btns"><button id="fsDown" aria-label="Smaller text">A−</button><button id="fsUp" aria-label="Larger text">A+</button></span><button id="copyStory">Copy transcript</button></div>
+        <article class="story-text" id="storyText"></article>
+      </div>
+      <div class="tab-panel" id="audioPanel" hidden>
+        <div class="upload-box">
+          <div class="upload-symbol">♫</div><h3>Keep your audiobook here</h3>
+          <p>Upload an MP3, M4A, WAV or OGG file for this episode. It will be stored in this browser using local device storage.</p>
+          <label class="primary-btn upload-btn">Choose audio file<input type="file" id="audioUpload" accept="audio/*" hidden></label>
+          <div id="audioInfo" class="audio-info">No uploaded audiobook for this episode yet.</div>
+          <button id="removeAudio" class="text-danger" hidden>Remove saved audio</button>
+        </div>
+      </div>
+      <div class="modal-note">Read-aloud uses your browser's built-in voice. Uploaded audio is stored locally, played in the bottom player (with resume and speed control) and is never sent to a server.</div>
+    </section>
+  </div>
+
+  <script>
+Promise.all([fetch("episodes.json").then(r=>r.json()),fetch("episodes_env.json").then(r=>r.json()).catch(function(){return[]}),fetch("episodes_geo.json").then(r=>r.json()).catch(function(){return[]})]).then(function(a){var d=a[0].concat(a[1],a[2]);window.__EPS=d;var s=document.createElement("script");s.src="app.js";document.body.appendChild(s)}).catch(function(){document.getElementById("emptyState").hidden=false;document.getElementById("emptyState").textContent="Could not load the episodes."});
+</script>
+</body>
+</html>
