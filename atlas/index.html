@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas · A History–Polity · B Environment–Sci-Tech · C Geography–Economy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Plan: one dark "night sky" world. History = amber, Polity = cyan, bridge = violet. Layout: sticky header + tabs, sidebar+ladder lens, canvas universe. */
+:root{
+  --bg:#0b1020; --panel:#121a31; --panel2:#18223f; --line:#26335a; --ink:#e8ecf8; --mut:#93a0c4;
+  --hist:#f2a65a; --pol:#4fd1e8; --bridge:#b79cff; --ok:#6fe3a0;
+  --disp:'Bricolage Grotesque',system-ui,sans-serif; --body:'Source Serif 4',Georgia,serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
+  color-scheme:dark;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.5}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--bridge);outline-offset:2px}
+header{padding:20px 20px 0;max-width:1400px;margin:0 auto}
+h1{font:700 28px/1.1 var(--disp);margin:0;text-wrap:balance}
+.sub{color:var(--mut);margin:6px 0 14px;max-width:80ch}
+.stats{display:flex;flex-wrap:wrap;gap:8px 18px;font:500 12px var(--mono);color:var(--mut)}
+.stats b{color:var(--ink);font-weight:500}
+nav{display:flex;gap:4px;margin-top:16px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{background:none;border:0;padding:10px 16px;font:700 14px var(--disp);color:var(--mut);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--bridge)}
+main{max-width:1400px;margin:0 auto;padding:18px 20px 60px}
+section[hidden],[hidden]{display:none!important}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.H{color:var(--hist)} .P{color:var(--pol)}
+.bgH{background:var(--hist)} .bgP{background:var(--pol)}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:2px 10px;font:500 12px var(--mono);color:var(--mut);background:var(--panel);cursor:pointer}
+.chip[aria-pressed=true]{border-color:var(--bridge);color:var(--ink)}
+.badge{font:500 11px var(--mono);padding:1px 7px;border-radius:4px;border:1px solid currentColor}
+mark{background:none;font-weight:600;border-bottom:2px solid}
+mark.a{color:var(--hist);border-color:var(--hist)} mark.b{color:var(--pol);border-color:var(--pol)} mark.m{color:var(--bridge);border-color:var(--bridge)}
+/* lens */
+.lens{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px}
+.side{position:sticky;top:8px;align-self:start;max-height:calc(100vh - 16px);display:flex;flex-direction:column;gap:10px}
+input[type=search],input[type=text]{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.list{overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel);min-height:200px}
+.item{display:grid;grid-template-columns:1fr auto;gap:2px 8px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;width:100%;text-align:left;background:none;border-left:0;border-right:0;border-top:0}
+.item:hover,.item[aria-current=true]{background:var(--panel2)}
+.item .n{font:500 12px var(--mono);color:var(--mut)}
+.split{grid-column:1/3;height:4px;border-radius:2px;display:flex;overflow:hidden;background:var(--line)}
+.eh{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:baseline}
+.eh h2{font:700 30px/1.1 var(--disp);margin:0}
+.bigsplit{height:10px;border-radius:5px;display:flex;overflow:hidden;background:var(--line);margin:12px 0 6px;max-width:560px}
+.meta{font:500 12px var(--mono);color:var(--mut)}
+.rel{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.cls{margin-top:22px}
+.cls h3{font:700 13px var(--mono);letter-spacing:.08em;color:var(--mut);margin:0 0 8px;text-transform:uppercase}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.card.H{border-top:3px solid var(--hist)} .card.P{border-top:3px solid var(--pol)}
+.card h4{font:700 14px var(--disp);margin:0 0 2px;color:var(--ink)}
+.card .meta{margin-bottom:8px}
+blockquote{margin:0 0 10px;font-size:15px;line-height:1.5}
+blockquote .rc{display:block;font:500 11px var(--mono);color:var(--mut);margin-top:2px}
+/* finder */
+.finder{display:grid;gap:16px}
+.pick{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}
+.pick label{font:500 12px var(--mono);color:var(--mut);display:block;margin-bottom:4px}
+.btn{background:var(--bridge);color:#14102a;border:0;border-radius:8px;padding:10px 18px;font:700 14px var(--disp);cursor:pointer}
+.btn.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.path{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font:700 14px var(--disp)}
+.path .arr{color:var(--mut)}
+.hop{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--bridge);border-radius:10px;padding:12px 14px;margin-top:10px}
+.hop h4{margin:0 0 6px;font:700 15px var(--disp)}
+.bridges{display:grid;gap:8px}
+.br{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer;text-align:left;width:100%}
+.br:hover{border-color:var(--bridge)}
+.br b{font:700 14px var(--disp)}
+.note{color:var(--mut);font-size:14px;max-width:85ch}
+/* universe */
+.uwrap{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#080c19}
+canvas{display:block;width:100%;height:68vh;min-height:420px;touch-action:none}
+.tip{position:absolute;pointer-events:none;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:500 12px var(--mono);display:none}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0;font:500 12px var(--mono);color:var(--mut)}
+.upanel{margin-top:12px}
+.ugrid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media (min-width:1050px){.ugrid{grid-template-columns:minmax(0,1fr) 390px}.upanel{margin-top:0;max-height:calc(68vh + 2px);overflow:auto;border:1px solid var(--line);border-radius:12px;padding:14px;background:var(--panel)}}
+.score{font:500 12px var(--mono);color:var(--mut);display:flex;gap:14px;flex-wrap:wrap;margin-bottom:8px}
+.score b{color:var(--ink)}
+.q{font-size:17px;line-height:1.55;margin:8px 0 12px}
+.q .blank{display:inline-block;min-width:68px;border-bottom:3px dashed var(--bridge);color:transparent;user-select:none}
+.good{color:var(--ok)} .bad{color:#ff8a8a}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.step{font:500 12px var(--mono);color:var(--mut)}
+.bar{height:4px;background:var(--line);border-radius:2px;margin:6px 0 12px;overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--bridge)}
+.utool{display:grid;gap:8px;margin-bottom:6px}
+#usearch{max-width:560px}
+/* gaps */
+.gaps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:16px}
+.gaps ul{margin:8px 0 0;padding-left:18px;columns:2;column-gap:24px;font-size:14px}
+@media (max-width:860px){
+  .lens{grid-template-columns:1fr}
+  .side{position:static;max-height:none}
+  .list{max-height:260px}
+  .pick{grid-template-columns:1fr}
+  .gaps ul{columns:1}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="chips" id="grp" role="group" aria-label="Choose a group" style="margin-bottom:12px"></div>
+  <h1 id="h1">History–Polity Atlas</h1>
+  <p class="sub" id="sub"></p>
+  <div class="stats" id="stats"></div>
+  <nav role="tablist" id="tabs">
+    <button role="tab" data-t="lens" aria-selected="true">Concept Lens</button>
+    <button role="tab" data-t="finder" aria-selected="false">Link Finder</button>
+    <button role="tab" data-t="universe" aria-selected="false">Universe</button>
+    <button role="tab" data-t="gaps" aria-selected="false">Gaps</button>
+  </nav>
+</header>
+<main>
+<section id="lens">
+  <div class="lens">
+    <div class="side">
+      <input type="search" id="q" placeholder="Search 300+ concepts, events, people…" aria-label="Search entities">
+      <div class="chips" id="types"></div>
+      <div class="list" id="list" role="listbox" aria-label="Entities"></div>
+    </div>
+    <div id="detail"></div>
+  </div>
+</section>
+
+<section id="finder" hidden>
+  <div class="finder">
+    <p class="note">Pick any two things and the finder walks the shortest chain of book passages that connects them. A chain is a trail of passages where two things are mentioned together, so it shows where to look. It does not prove that one thing caused another.</p>
+    <div class="pick">
+      <div><label for="fa">From</label><input type="text" id="fa" list="dl" placeholder="e.g. Communal Award & Poona Pact"></div>
+      <div><label for="fb">To</label><input type="text" id="fb" list="dl" placeholder="e.g. Reservation"></div>
+      <button class="btn" id="go">Find chain</button>
+    </div>
+    <datalist id="dl"></datalist>
+    <div class="chips" id="examples"></div>
+    <div id="pathout"></div>
+    <div>
+      <h2 id="brh" style="font:700 20px var(--disp);margin:10px 0 6px">Strongest History ↔ Polity bridges</h2>
+      <p class="note" id="brn">Pairs where one side lives mostly in the history books and the other mostly in the polity books, and the books still mention them together. Click one to read the passages.</p>
+      <div class="bridges" id="bridges"></div>
+    </div>
+  </div>
+</section>
+
+<section id="universe" hidden>
+  <div class="utool">
+    <input type="text" id="usearch" list="dl2" placeholder="Find anything: Poona Pact, Article 15, Federalism…" aria-label="Find a node and fly to it">
+    <datalist id="dl2"></datalist>
+    <div class="chips" id="utypes"></div>
+    <div class="chips" id="udom">
+      <button class="chip" data-d="all" aria-pressed="true">All</button>
+      <button class="chip" data-d="H" id="udH" aria-pressed="false">History-leaning</button>
+      <button class="chip" data-d="B" aria-pressed="false">Both</button>
+      <button class="chip" data-d="P" id="udP" aria-pressed="false">Polity-leaning</button>
+    </div>
+    <div class="chips" id="umodes" aria-label="Mode"></div>
+    <div class="chips" id="uthemes" hidden></div>
+    <div class="chips"><button class="chip" id="uauto" aria-pressed="true">Auto-rotate</button><button class="chip" id="ureset">Reset view</button><button class="chip" id="uzin">Zoom +</button><button class="chip" id="uzout">Zoom −</button><button class="chip" id="uhard" aria-pressed="false" hidden>Hard: hide labels</button></div>
+  </div>
+  <div class="legend">
+    <span><span class="dot bgH"></span><span id="lgH">mostly History books</span></span>
+    <span><span class="dot bgP"></span><span id="lgP">mostly Polity books</span></span>
+    <span><span class="dot" style="background:var(--bridge)"></span>both</span>
+    <span>Size = pages that mention it. Drag to rotate, scroll or pinch to zoom, click a node. Search flies you straight to it.</span>
+  </div>
+  <div class="ugrid">
+    <div class="uwrap"><canvas id="cv"></canvas><div class="tip" id="tip"></div></div>
+    <div class="upanel" id="upanel"></div>
+  </div>
+</section>
+
+<section id="gaps" hidden>
+  <p class="note" id="gapn">The books are the source of truth here. If something is missing from these lists, it is missing from your 18 PDFs, and you will need another source for it (Spectrum, Laxmikanth, a current affairs file).</p>
+  <div class="gaps" id="gapout"></div>
+</section>
+</main>
+
+<script>
+(function(){
+var D, E={}, B={}, ADJ={}, TYPES=[], GK='A', NA='History', NB='Polity', CH='#f2a65a', CP='#4fd1e8', G, TL={};
+var GROUPS={
+A:{label:'Group A · History–Polity',file:'data.json',title:'History–Polity Atlas',sub:'18 NCERT books, Class 6 to 12, read as one connected set. Every passage below is quoted word for word from the page it names.',H:'History',P:'Polity',hc:'#f2a65a',pc:'#4fd1e8',store:'hpa_v1',first:'Secularism',types:['concept','event','document','article','person','institution','place','community'],tl:{concept:'Concepts',event:'Events',document:'Acts & documents',article:'Articles',person:'People',institution:'Institutions',place:'Places',community:'Communities'},bridge:{concept:1,event:1,document:1,article:1,person:1,institution:1},ph:'Search 300+ concepts, events, people…',fa:'e.g. Communal Award & Poona Pact',fb:'e.g. Reservation',us:'Find anything: Poona Pact, Article 15, Federalism…',ex:[['Communal Award & Poona Pact','Reservation'],['Government of India Act 1935','Constitution'],['Partition','Citizenship'],['Swadeshi Movement','Panchayati Raj'],['Colonialism','Federalism'],['Mahatma Gandhi','Secularism']],gapn:'The books are the source of truth here. If something is missing from these lists, it is missing from your 18 PDFs, and you will need another source for it (Spectrum, Laxmikanth, a current affairs file).',bh:'Strongest History ↔ Polity bridges',bn:'Pairs where one side lives mostly in the history books and the other mostly in the polity books, and the books still mention them together. Click one to read the passages.',themes:function(){return THEMES_A}},
+B:{label:'Group B · Environment–Sci-Tech',file:'data_env.json',title:'Environment–Sci-Tech Atlas',sub:'NCERT Geography (Class 6–12), Science (Class 6–10) and Biology (Class 11–12), plus coaching notes and slides for Environment and Sci-Tech. Every passage is quoted word for word from the page it names. Coaching material is marked, and NCERT Biology appears chapter by chapter.',H:'Geography & Environment',P:'Science & Tech',hc:'#5fd68a',pc:'#ff8fb1',store:'hpa_env_v1',first:'Biodiversity',types:['concept','process','organism','technology','convention','programme','institution','place','document','event'],tl:{concept:'Concepts',process:'Processes',organism:'Organisms',technology:'Technologies',convention:'Conventions & treaties',programme:'Programmes & missions',institution:'Institutions',place:'Places & ecosystems',document:'Acts & documents',event:'Events'},bridge:{concept:1,process:1,organism:1,technology:1,convention:1,programme:1,institution:1,document:1,event:1},ph:'Search 280+ concepts, technologies, missions…',fa:'e.g. Greenhouse effect',fb:'e.g. Fossil fuels',us:'Find anything: Food chain, PCR, Chandrayaan…',ex:[['Greenhouse effect','Fossil fuels'],['Food chain','Biomagnification'],['Recombinant DNA technology','Bt cotton'],['DNA','Vaccines'],['Eutrophication','Water pollution'],['Satellites','Remote sensing and GIS']],gapn:'The sources are the source of truth here. If something is missing from these lists, it is missing from your Geography, Science, Biology and coaching PDFs, and you will need another source for it (Shankar IAS, Yojana, a current affairs file).',bh:'Strongest Geography ↔ Science bridges',bn:'Pairs where one side lives mostly in Geography and Environment sources and the other mostly in Science and Tech sources, and the sources still mention them together. Click one to read the passages.',themes:function(){return THEMES_B}},
+C:{label:'Group C · Geography–Economy',file:'data_geo.json',title:'Geography–Economy Atlas',sub:'NCERT Geography (Class 6–12, including the two Practical Work books) and NCERT Economics (Class 9–12), read as one connected set. Every passage is quoted word for word from the page it names. Scanned books were read by OCR, so a few words may carry small recognition errors.',H:'Geography',P:'Economy',hc:'#4fd6b8',pc:'#ffc857',store:'hpa_geo_v1',first:'Agriculture',types:['concept','process','event','place','institution','programme','technology'],tl:{concept:'Concepts',process:'Processes',event:'Events',place:'Places',institution:'Institutions',programme:'Programmes & schemes',technology:'Technologies'},bridge:{concept:1,process:1,event:1,institution:1,programme:1,technology:1},ph:'Search 190+ concepts, processes, schemes…',fa:'e.g. Monsoon',fb:'e.g. Agriculture',us:'Find anything: Monsoon, GDP, Irrigation…',ex:[['Monsoon','Agriculture'],['Irrigation','Food security'],['Green Revolution','Poverty'],['Industries','Foreign trade'],['Urbanisation','Poverty'],['Population growth and change','Gross Domestic Product']],gapn:'The books are the source of truth here. If something is missing from these lists, it is missing from your NCERT Geography and Economics PDFs, and you will need another source for it (Majid Husain, Ramesh Singh, Economic Survey, a current affairs file).',bh:'Strongest Geography ↔ Economy bridges',bn:'Pairs where one side lives mostly in the Geography books and the other mostly in the Economics books, and the books still mention them together. Click one to read the passages.',themes:function(){return THEMES_C}},
+S:{label:'Group F · Sociology',file:'data_soc.json',title:'Sociology Atlas',sub:'NCERT Sociology, Class 11 (Introducing Sociology, Understanding Society) and Class 12 (Indian Society, Social Change and Development in India), read as one connected set. Every passage is quoted word for word from the page it names. Two of the four books were scanned, so they were read by OCR and a few words may carry small recognition errors.',H:'Class 11 · Foundations',P:'Class 12 · Indian society',hc:'#c9a0ff',pc:'#ffb454',store:'hpa_soc_v1',first:'Caste',types:['concept','process','event','institution','person','group','technology'],tl:{concept:'Concepts',process:'Processes',event:'Events',institution:'Institutions',person:'Thinkers',group:'Groups',technology:'Technologies'},bridge:{concept:1,process:1,event:1,institution:1,person:1,group:1,technology:1},ph:'Search 160+ concepts, thinkers, institutions…',fa:'e.g. Social structure',fb:'e.g. Caste',us:'Find anything: Caste, Durkheim, Family…',ex:[['Caste','Social stratification'],['Karl Marx','Class'],['Family','Kinship'],['Socialisation','Culture'],['Globalisation','Mass media'],['Social movements','Dalit movement']],gapn:'The books are the source of truth here. If something is missing from these lists, it is missing from your four NCERT Sociology PDFs, and you will need another source for it (a Sociology optional text, IGNOU notes, a current affairs file).',bh:'Strongest Foundations ↔ Indian society bridges',bn:'Pairs where one side lives mostly in the Class 11 books and the other mostly in the Class 12 books, and the books still mention them together. Click one to read the passages.',themes:function(){return THEMES_S}}
+};
+function clsLabel(c){return c===13?'Coaching material':'Class '+c}
+var $=function(i){return document.getElementById(i)};
+function esc(s){return s.replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function hl(text, groups){ // groups: [[spans, cls],...]
+  var marks=[]; groups.forEach(function(g){(g[0]||[]).forEach(function(s){marks.push([s[0],s[1],g[1]])})});
+  marks.sort(function(a,b){return a[0]-b[0]});
+  var out='',pos=0;
+  marks.forEach(function(m){ if(m[0]<pos) return; out+=esc(text.slice(pos,m[0]))+'<mark class="'+m[2]+'">'+esc(text.slice(m[0],m[1]))+'</mark>'; pos=m[1]; });
+  return out+esc(text.slice(pos));
+}
+function share(e){var t=e.hist+e.pol;return t?e.hist/t:.5}
+function splitBar(e,cls){var t=e.hist+e.pol||1;return '<div class="'+cls+'"><span class="bgH" style="width:'+(100*e.hist/t)+'%"></span><span class="bgP" style="width:'+(100*e.pol/t)+'%"></span></div>'}
+function rcTag(bid,p){var b=B[bid];return b.label+' · '+clsLabel(b.cls)+' · PDF p.'+p}
+
+var UBOUND=0, GRPK='A'; try{GRPK=localStorage.getItem('atlas_g')||'A'}catch(e){} if(!GROUPS[GRPK]) GRPK='A';
+function resetState(){
+  E={};B={};ADJ={};sel=null;hov=null;fly=null;zoom=1;tgt=[0,0,0];uType='all';uDom='all';PR={};topSet={};uTheme=null;mode='explore';onPick=null;MK={};hard=false;curType='all';curId=null;domF='all';
+  QZ={q:null,done:true,n:0,ok:0,streak:0,queue:[]}; LK={q:null,done:true,n:0,ok:0}; TOUR={i:0};
+  $('utypes').hidden=false; $('udom').hidden=false; $('uthemes').hidden=true; $('uhard').hidden=true;
+  document.querySelectorAll('#udom button').forEach(function(x){x.setAttribute('aria-pressed',x.dataset.d==='all')});
+  $('q').value=''; $('usearch').value='';
+}
+function applyGroup(){
+  TYPES=G.types.slice(); TL=G.tl; NA=G.H; NB=G.P; CH=G.hc; CP=G.pc;
+  var rs=document.documentElement.style; rs.setProperty('--hist',G.hc); rs.setProperty('--pol',G.pc);
+  document.title=G.title; $('h1').textContent=G.title; $('sub').textContent=G.sub;
+  $('q').placeholder=G.ph; $('fa').placeholder=G.fa; $('fb').placeholder=G.fb; $('usearch').placeholder=G.us;
+  $('udH').textContent=NA+'-leaning'; $('udP').textContent=NB+'-leaning'; $('lgH').textContent='mostly '+NA+' sources'; $('lgP').textContent='mostly '+NB+' sources';
+  $('brh').textContent=G.bh; $('brn').textContent=G.bn; $('gapn').textContent=G.gapn;
+  THEMES=G.themes(); curTheme=Object.keys(THEMES)[0]; loadStore();
+  $('grp').innerHTML=Object.keys(GROUPS).map(function(k){return '<button class="chip" data-g="'+k+'" aria-pressed="'+(k===GK)+'">'+GROUPS[k].label+'</button>'}).join('');
+  $('grp').onclick=function(ev){var b=ev.target.closest('[data-g]'); if(b&&b.dataset.g!==GK) setGroup(b.dataset.g)};
+}
+function setGroup(k){
+  GK=k; G=GROUPS[k]; try{localStorage.setItem('atlas_g',k)}catch(e){}
+  $('grp').innerHTML=Object.keys(GROUPS).map(function(x){return '<button class="chip" data-g="'+x+'" aria-pressed="'+(x===GK)+'">'+GROUPS[x].label+'</button>'}).join('');
+  $('detail').innerHTML='<p class="note">Loading '+esc(G.label)+'…</p>';
+  fetch(G.file).then(function(r){return r.json()}).then(function(d){ D=d; resetState(); applyGroup(); init(); }).catch(function(e){ $('detail').textContent='Could not load '+G.file+': '+e; });
+}
+setGroup(GRPK);
+
+function init(){
+  D.books.forEach(function(b){B[b.id]=b});
+  D.ents.forEach(function(e){E[e.id]=e; ADJ[e.id]=[]});
+  D.edges.forEach(function(ed){ADJ[ed.a].push([ed.b,ed]);ADJ[ed.b].push([ed.a,ed])});
+  var pages=D.stats.reduce(function(s,x){return s+x[2]},0), words=D.stats.reduce(function(s,x){return s+x[3]},0);
+  var live=D.ents.filter(function(e){return e.total>0}).length;
+  $('stats').innerHTML='<span><b>'+D.books.length+'</b> books</span><span><b>'+pages.toLocaleString()+'</b> pages</span><span><b>'+Math.round(words/1000)+'k</b> words</span><span><b>'+live+'</b> entities found</span><span><b>'+D.edges.length.toLocaleString()+'</b> linked pairs</span><span><b>'+D.checked.toLocaleString()+'</b> quotes, all verified on the page</span>';
+  initTabs(); initLens(); initFinder(); initGaps(); initUniverse();
+  var h=location.hash.slice(1); if(['lens','finder','universe','gaps'].indexOf(h)>-1) tab(h);
+}
+function tab(t){
+  document.querySelectorAll('#tabs button').forEach(function(b){b.setAttribute('aria-selected',b.dataset.t===t)});
+  ['lens','finder','universe','gaps'].forEach(function(s){$(s).hidden=(s!==t)});
+  try{history.replaceState(null,'','#'+t)}catch(e){}
+  if(t==='universe') drawU();
+}
+function initTabs(){document.querySelectorAll('#tabs button').forEach(function(b){b.onclick=function(){tab(b.dataset.t)}})}
+
+/* ---------- LENS ---------- */
+var curType='all', curId=null, domF='all';
+function initLens(){
+  var tc=$('types'); var h='<button class="chip" aria-pressed="true" data-t="all">All</button>';
+  TYPES.forEach(function(t){h+='<button class="chip" aria-pressed="false" data-t="'+t+'">'+TL[t]+'</button>'}); tc.innerHTML=h;
+  tc.onclick=function(ev){var b=ev.target.closest('button'); if(!b)return; curType=b.dataset.t; tc.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-pressed',x===b)}); renderList()};
+  $('q').oninput=renderList;
+  var first=D.ents.filter(function(e){return e.label===G.first})[0]||D.ents[0];
+  renderList(); openEnt(first.id);
+}
+function renderList(){
+  var q=$('q').value.trim().toLowerCase();
+  var L=D.ents.filter(function(e){return e.total>0&&(curType==='all'||e.type===curType)&&(!q||e.label.toLowerCase().indexOf(q)>-1)}).sort(function(a,b){return b.total-a.total});
+  $('list').innerHTML=L.map(function(e){return '<button class="item" role="option" data-id="'+e.id+'" aria-current="'+(e.id===curId)+'"><span>'+esc(e.label)+'</span><span class="n">'+e.total+'</span>'+splitBar(e,'split')+'</button>'}).join('')||'<div class="item">Nothing matches.</div>';
+  $('list').onclick=function(ev){var b=ev.target.closest('.item[data-id]'); if(b) openEnt(+b.dataset.id)};
+}
+function openEnt(id){
+  curId=id; var e=E[id];
+  document.querySelectorAll('#list .item').forEach(function(x){x.setAttribute('aria-current',x.dataset.id==id)});
+  var nb=ADJ[id].slice().sort(function(a,b){return b[1].w-a[1].w}).slice(0,10);
+  var h='<div class="eh"><h2>'+esc(e.label)+'</h2><span class="badge">'+TL[e.type]+'</span></div>';
+  h+=splitBar(e,'bigsplit');
+  h+='<div class="meta"><span class="H">'+esc(NA)+' '+e.hist+' pages</span> · <span class="P">'+esc(NB)+' '+e.pol+' pages</span> · '+Object.keys(e.books).length+' of '+D.books.length+' sources</div>';
+  h+='<div class="rel"><span class="meta" style="align-self:center">Linked with:</span>'+nb.map(function(n){return '<button class="chip" data-go="'+n[0]+'">'+esc(E[n[0]].label)+'</button>'}).join('')+'</div>';
+  h+='<div class="chips" style="margin:10px 0 0"><span class="meta" style="align-self:center">Show:</span><button class="chip" data-d="all" aria-pressed="'+(domF==='all')+'">Both</button><button class="chip" data-d="H" aria-pressed="'+(domF==='H')+'">'+esc(NA)+' only</button><button class="chip" data-d="P" aria-pressed="'+(domF==='P')+'">'+esc(NB)+' only</button></div>';
+  var bks=D.books.filter(function(b){return e.books[b.id]&&(domF==='all'||b.dom===domF)});
+  var byCls={}; bks.forEach(function(b){(byCls[b.cls]=byCls[b.cls]||[]).push(b)});
+  Object.keys(byCls).sort(function(a,b){return a-b}).forEach(function(c){
+    h+='<div class="cls"><h3>'+clsLabel(+c)+'</h3><div class="cards">';
+    byCls[c].sort(function(a,b){return a.dom<b.dom?-1:1}).forEach(function(b){
+      var v=e.books[b.id];
+      h+='<div class="card '+b.dom+'"><h4>'+esc(b.label)+'</h4><div class="meta"><span class="'+b.dom+'">'+(b.dom==='H'?esc(NA):esc(NB))+'</span>'+(b.coach?' · coaching':'')+' · '+v.pages+' page'+(v.pages>1?'s':'')+' mention it</div>';
+      v.snips.forEach(function(s){h+='<blockquote>'+hl(s[1],[[s[2],'m']])+'<span class="rc">PDF p.'+s[0]+'</span></blockquote>'});
+      if(!v.snips.length) h+='<div class="meta">Mentioned, but no clean quotable sentence on those pages.</div>';
+      h+='</div>';
+    });
+    h+='</div></div>';
+  });
+  if(!bks.length) h+='<p class="note" style="margin-top:20px">Not mentioned in this set of books.</p>';
+  $('detail').innerHTML=h;
+  $('detail').onclick=function(ev){
+    var g=ev.target.closest('[data-go]'); if(g){openEnt(+g.dataset.go);window.scrollTo(0,0);return}
+    var d=ev.target.closest('[data-d]'); if(d){domF=d.dataset.d;openEnt(curId)}
+  };
+}
+
+/* ---------- FINDER ---------- */
+function hopHTML(ed,fromId){
+  var A=E[ed.a],Bn=E[ed.b];
+  var h='<div class="hop"><h4><span style="color:var(--hist)">'+esc(E[fromId].label)+'</span> ↔ <span style="color:var(--pol)">'+esc(E[fromId===ed.a?ed.b:ed.a].label)+'</span></h4>';
+  h+='<div class="meta" style="margin-bottom:8px">mentioned together '+ed.n+' times across '+ed.nb+' book'+(ed.nb>1?'s':'')+'</div>';
+  ed.rec.forEach(function(r){
+    var sa=(fromId===ed.a)?r[5]:r[6], sb=(fromId===ed.a)?r[6]:r[5];
+    h+='<blockquote>'+hl(r[2],[[sa,'a'],[sb,'b']])+'<span class="rc"><span class="'+B[r[0]].dom+'">'+(B[r[0]].dom==='H'?NA:NB)+'</span> · '+esc(rcTag(r[0],r[1]))+(r[3]?' · same sentence':' · adjacent sentences')+(r[4]?' · cue word: '+esc(r[4]):'')+'</span></blockquote>';
+  });
+  return h+'</div>';
+}
+function findByLabel(s){s=s.trim().toLowerCase(); if(!s)return null; var x=D.ents.filter(function(e){return e.label.toLowerCase()===s})[0]; if(x)return x;
+  var c=D.ents.filter(function(e){return e.total>0&&e.label.toLowerCase().indexOf(s)>-1}).sort(function(a,b){return b.total-a.total}); return c[0]||null}
+function route(a,b,allowPlaces){
+  var N=D.ents.length, dist={}, prev={}, done={}; D.ents.forEach(function(e){dist[e.id]=1e9}); dist[a]=0;
+  for(;;){
+    var u=null,best=1e9; for(var k in dist){ if(!done[k]&&dist[k]<best){best=dist[k];u=+k} }
+    if(u===null||u===b) break; done[u]=1;
+    ADJ[u].forEach(function(n){
+      var v=n[0], ed=n[1], t=E[v].type;
+      if(!allowPlaces&&(t==='place'||t==='community')&&v!==b) return;
+      var cost=1/(1+Math.log(1+ed.w))+0.25+ADJ[v].length/80;
+      if(dist[u]+cost<dist[v]){dist[v]=dist[u]+cost;prev[v]=[u,ed]}
+    });
+  }
+  if(dist[b]>=1e9) return null;
+  var p=[],cur=b; while(cur!==a){var pr=prev[cur]; p.unshift([pr[0],cur,pr[1]]); cur=pr[0]} return p;
+}
+function showPath(a,b){
+  var out=$('pathout'); var p=route(a,b,false)||route(a,b,true);
+  if(!p){out.innerHTML='<p class="note">No chain found between these two in these books.</p>';return}
+  var names=[E[a].label].concat(p.map(function(h){return E[h[1]].label}));
+  var h='<div class="path">'+names.map(function(n,i){return '<span style="color:'+(i===0?'var(--hist)':i===names.length-1?'var(--pol)':'var(--ink)')+'">'+esc(n)+'</span>'}).join('<span class="arr">→</span>')+'</div>';
+  h+='<div class="meta" style="margin-top:6px">'+p.length+' hop'+(p.length>1?'s':'')+'</div>';
+  p.forEach(function(hp){h+=hopHTML(hp[2],hp[0])});
+  out.innerHTML=h;
+}
+function initFinder(){
+  $('dl').innerHTML=D.ents.filter(function(e){return e.total>0}).map(function(e){return '<option value="'+esc(e.label)+'">'}).join('');
+  $('go').onclick=function(){var a=findByLabel($('fa').value),b=findByLabel($('fb').value);
+    if(!a||!b){$('pathout').innerHTML='<p class="note">Pick two names from the suggestions.</p>';return}
+    $('fa').value=a.label;$('fb').value=b.label;showPath(a.id,b.id)};
+  var ex=G.ex;
+  var eh='<span class="meta" style="align-self:center">Try:</span>';
+  ex.forEach(function(x,i){ if(findByLabel(x[0])&&findByLabel(x[1])) eh+='<button class="chip" data-i="'+i+'">'+esc(x[0])+' → '+esc(x[1])+'</button>'});
+  $('examples').innerHTML=eh;
+  $('examples').onclick=function(ev){var b=ev.target.closest('[data-i]'); if(!b)return; var x=ex[+b.dataset.i]; $('fa').value=x[0];$('fb').value=x[1];$('go').click()};
+  // bridges
+  var br=[]; var ok=G.bridge;
+  D.edges.forEach(function(ed){var a=E[ed.a],b=E[ed.b]; if(!ok[a.type]||!ok[b.type]||a.total<6||b.total<6)return;
+    var sa=share(a),sb=share(b); if((sa>=.7&&sb<=.3)||(sb>=.7&&sa<=.3)) br.push(ed)});
+  br.sort(function(x,y){return y.w-x.w}); br=br.slice(0,40);
+  $('bridges').innerHTML=br.map(function(ed,i){var a=E[ed.a],b=E[ed.b],h=share(a)>=.5?[a,b]:[b,a];
+    return '<button class="br" data-i="'+i+'"><b><span class="H">'+esc(h[0].label)+'</span> ↔ <span class="P">'+esc(h[1].label)+'</span></b><div class="meta">'+ed.n+' joint mentions · '+ed.nb+' books</div></button>'}).join('');
+  $('bridges').onclick=function(ev){var b=ev.target.closest('.br'); if(!b)return; var ed=br[+b.dataset.i], a=E[ed.a], hs=share(a)>=.5?ed.a:ed.b;
+    $('fa').value=E[hs].label; $('fb').value=E[hs===ed.a?ed.b:ed.a].label;
+    $('pathout').innerHTML='<div class="path"><span style="color:var(--hist)">'+esc($('fa').value)+'</span><span class="arr">↔</span><span style="color:var(--pol)">'+esc($('fb').value)+'</span></div>'+hopHTML(ed,hs);
+    $('pathout').scrollIntoView({behavior:'smooth',block:'start'})};
+}
+
+/* ---------- GAPS ---------- */
+function initGaps(){
+  function li(l){return '<ul>'+l.map(function(e){return '<li>'+esc(e.label)+(e.total?' <span class="meta">('+e.total+')</span>':'')+'</li>'}).join('')+'</ul>'}
+  var zero=D.ents.filter(function(e){return e.total===0});
+  var thin=D.ents.filter(function(e){return e.total>0&&e.total<=3});
+  var one=D.ents.filter(function(e){return e.total>=8&&(e.hist===0||e.pol===0)&&['concept','event','document','institution'].indexOf(e.type)>-1}).sort(function(a,b){return b.total-a.total}).slice(0,30);
+  $('gapout').innerHTML='<div><h2 style="font:700 18px var(--disp);margin:0">Not in these '+D.books.length+' sources ('+zero.length+')</h2><p class="note">Searched under the usual names and spellings, found nowhere.</p>'+li(zero)+'</div>'+
+   '<div><h2 style="font:700 18px var(--disp);margin:0">Barely there, 1–3 pages ('+thin.length+')</h2><p class="note">Only a passing mention. Treat the books as a pointer, not as full coverage.</p>'+li(thin)+'</div>'+
+   '<div><h2 style="font:700 18px var(--disp);margin:0">Only one side of the bridge</h2><p class="note">Well covered, but only in '+NA+' sources or only in '+NB+' sources. Good candidates for a link you build yourself.</p>'+li(one.map(function(e){return {label:e.label+' — '+(e.hist?NA+' only':NB+' only'),total:e.total}}))+'</div>';
+}
+
+/* ---------- UNIVERSE (3D) ---------- */
+var cv,ctx,CW=0,CH=0,yaw=.5,pitch=.28,zoom=1,tgt=[0,0,0],sel=null,hov=null,auto=true,fly=null,uType='all',uDom='all',PR={},topSet={},ptrs={},dragging=false,moved=false,lastP=null,pinch0=0,running=false;
+var D3=3.2;
+var uTheme=null,mode='explore',onPick=null,MK={},hard=false;
+function vis(e){ if(!e.total) return false; if(uTheme&&!uTheme[e.id]) return false; if(uType!=='all'&&e.type!==uType) return false;
+  var s=share(e),k=s>.7?'H':s<.3?'P':'B'; return uDom==='all'||uDom===k }
+function col(e){var s=share(e); return s>.7?CH:s<.3?CP:'#b79cff'}
+function rad(e){return 2.6+Math.sqrt(e.total)*0.5}
+function resize(){var dpr=window.devicePixelRatio||1; CW=cv.clientWidth; CH=cv.clientHeight; cv.width=CW*dpr; cv.height=CH*dpr; ctx.setTransform(dpr,0,0,dpr,0,0)}
+function project(e){
+  var x=e.x-tgt[0],y=e.y-tgt[1],z=e.z-tgt[2], cy=Math.cos(yaw),sy=Math.sin(yaw);
+  var x1=cy*x+sy*z, z1=-sy*x+cy*z, cp=Math.cos(pitch),sp=Math.sin(pitch), y2=cp*y-sp*z1, z2=sp*y+cp*z1;
+  var s=D3/(D3+z2), base=Math.min(CW,CH)*.40*zoom; return {x:CW/2+x1*s*base, y:CH/2+y2*s*base, z:z2, s:s};
+}
+function frame(){
+  if($('universe').hidden){running=false;return}
+  requestAnimationFrame(frame);
+  if(fly){var t=Math.min(1,(performance.now()-fly.t0)/700), k=t*t*(3-2*t);
+    for(var i=0;i<3;i++) tgt[i]=fly.f[i]+(fly.to[i]-fly.f[i])*k; zoom=fly.zf+(fly.zt-fly.zf)*k; if(t>=1) fly=null}
+  else if(auto&&!dragging&&sel===null) yaw+=.0022;
+  draw();
+}
+function draw(){
+  ctx.clearRect(0,0,CW,CH);
+  var act=null; if(sel!==null){act={}; act[sel]=1; ADJ[sel].forEach(function(n){if(!uTheme||uTheme[n[0]])act[n[0]]=1})}
+  var list=[]; D.ents.forEach(function(e){ if(!e.total) return; var p=project(e); PR[e.id]=p; list.push(e)});
+  list.sort(function(a,b){return PR[b.id].z-PR[a.id].z});
+  // edges
+  ctx.lineWidth=1;
+  D.edges.forEach(function(ed){
+    var a=E[ed.a],b=E[ed.b]; if(!a.total||!b.total) return;
+    var hot=act&&(ed.a===sel||ed.b===sel)&&act[ed.a]&&act[ed.b]; if(act&&!hot) return;
+    if(!act&&((ed.w<7&&!uTheme)||!vis(a)||!vis(b))) return;
+    var p=PR[ed.a],q=PR[ed.b], d=1-((p.z+q.z)/2+1.7)/3.4;
+    ctx.strokeStyle=hot?'rgba(183,156,255,'+(.45+.4*d)+')':'rgba(130,150,215,'+(.04+.16*d)+')';
+    ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();
+  });
+  // nodes far to near
+  list.forEach(function(e){
+    if(uTheme&&!uTheme[e.id]) return;
+    var p=PR[e.id], r=rad(e)*p.s*(.8+.2*Math.sqrt(zoom)), d=1-(p.z+1.7)/3.4;
+    var ok=vis(e)&&(!act||act[e.id]); ctx.globalAlpha=ok?(.4+.6*d):.07;
+    ctx.fillStyle=col(e); ctx.beginPath(); ctx.arc(p.x,p.y,r,0,6.283); ctx.fill();
+    if(MK[e.id]){ctx.globalAlpha=1;ctx.strokeStyle=MK[e.id];ctx.lineWidth=3.5;ctx.beginPath();ctx.arc(p.x,p.y,r+4,0,6.283);ctx.stroke();ctx.lineWidth=1}
+    if(e.id===sel||(e.id===hov&&!hard)){ctx.globalAlpha=1;ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,r,0,6.283);ctx.stroke();ctx.lineWidth=1}
+  });
+  ctx.globalAlpha=1;
+  // labels with simple collision avoidance, priority order
+  var order=[]; if(sel!==null&&!(hard&&mode==='quiz'&&!QZ.done)) order.push(E[sel]); if(hov!==null&&hov!==sel&&!hard) order.push(E[hov]);
+  Object.keys(MK).forEach(function(k){if(+k!==sel&&E[k]&&vis(E[k])) order.push(E[k])});
+  if(act) ADJ[sel].filter(function(n){return vis(E[n[0]])}).sort(function(a,b){return b[1].w-a[1].w}).slice(0,14).forEach(function(n){order.push(E[n[0]])});
+  else if(uTheme){ if(!hard) Object.keys(uTheme).forEach(function(k){var e=E[k]; if(vis(e)) order.push(e)}) }
+  else Object.keys(topSet).forEach(function(k){var e=E[k]; if(vis(e)) order.push(e)});
+  var placed=[]; ctx.font='500 12px IBM Plex Mono, monospace'; ctx.textBaseline='middle';
+  order.forEach(function(e,i){
+    var p=PR[e.id]; if(!p) return; var t=e.label.length>28?e.label.slice(0,27)+'…':e.label, w=ctx.measureText(t).width, r=rad(e)*p.s,
+      x=p.x+r+5,y=p.y, bx=[x-2,y-8,x+w+2,y+8], hit=false;
+    if(i>1) placed.forEach(function(q){ if(!(bx[2]<q[0]||bx[0]>q[2]||bx[3]<q[1]||bx[1]>q[3])) hit=true });
+    if(hit) return; placed.push(bx);
+    ctx.fillStyle='rgba(8,12,25,.72)'; ctx.fillRect(bx[0],bx[1],bx[2]-bx[0],bx[3]-bx[1]);
+    ctx.fillStyle=(e.id===sel)?'#fff':'#dfe6fb'; ctx.fillText(t,x,y);
+  });
+}
+function pickAt(mx,my){var best=null,bz=1e9; D.ents.forEach(function(e){var p=PR[e.id]; if(!p||!vis(e)) return; var r=rad(e)*p.s+6; if(Math.hypot(p.x-mx,p.y-my)<r&&p.z<bz){bz=p.z;best=e.id}}); return best}
+function flyTo(id){
+  sel=id; var e=E[id]; fly={f:tgt.slice(),to:[e.x,e.y,e.z],zf:zoom,zt:Math.max(zoom,2.1),t0:performance.now()};
+  // turn the scene so the node faces the viewer
+  if(mode==='explore') upanel(); $('usearch').value=e.label;
+}
+function upanel(){
+  if(mode!=='explore') return;
+  if(sel===null){$('upanel').innerHTML='<p class="note">Click a node, or search above, to light up its neighbours.</p>';return}
+  var e=E[sel], nb=ADJ[sel].slice().sort(function(a,b){return b[1].w-a[1].w}).slice(0,14);
+  $('upanel').innerHTML='<div class="eh"><h2 style="font:700 22px var(--disp);margin:0">'+esc(e.label)+'</h2><button class="btn" id="openlens">Read passages</button><button class="btn ghost" id="uclear">Clear selection</button></div><div class="meta" style="margin:6px 0"><span class="H">'+esc(NA)+' '+e.hist+'</span> · <span class="P">'+esc(NB)+' '+e.pol+'</span> pages · '+nb.length+' strongest links shown</div><div class="rel">'+nb.map(function(n){return '<button class="chip" data-g="'+n[0]+'">'+esc(E[n[0]].label)+'</button>'}).join('')+'</div>';
+  $('openlens').onclick=function(){tab('lens');openEnt(sel);window.scrollTo(0,0)};
+  $('uclear').onclick=function(){sel=null;fly={f:tgt.slice(),to:[0,0,0],zf:zoom,zt:1,t0:performance.now()};upanel()};
+  $('upanel').onclick=function(ev){var b=ev.target.closest('[data-g]'); if(b) flyTo(+b.dataset.g)};
+}
+
+/* ---------- LEARN MODES ---------- */
+var THEMES, THEMES_A={
+ ca:{name:'Constituent Assembly → Constitution',
+   tour:['Government of India Act 1935','Cabinet Mission','Constituent Assembly','Objectives Resolution','Drafting Committee','B.R. Ambedkar','Preamble','Constitution','Fundamental Rights','Directive Principles','Secularism','Federalism'],
+   more:['Jawaharlal Nehru','Rajendra Prasad','Republic Day / Constitution adopted','Sovereignty','Socialism','Democracy','Republic','Equality','Liberty','Justice','Citizenship','Minority Rights']},
+ fs:{name:'Freedom Struggle → Rights',
+   tour:['Swadeshi & Boycott','Mahatma Gandhi','Non-Cooperation Movement','Dandi March / Salt Satyagraha','Round Table Conferences','Communal Award & Poona Pact','B.R. Ambedkar','Untouchability','Reservation','Muslim League','Partition','Citizenship'],
+   more:['Rowlatt Act & Satyagraha','Civil Disobedience Movement','Two-Nation Theory','Indian National Congress','Fundamental Rights','Quit India Movement','Caste','Satyagraha','Nationalism','Communalism','Jawaharlal Nehru','Sardar Patel','Swaraj','Minority Rights']},
+ fed:{name:'Federalism and States',
+   tour:['Integration of Princely States','Sardar Patel','Merger of Hyderabad / Operation Polo','Kashmir Question','Federalism','Linguistic States','Telangana / Andhra Movement','States Reorganisation Act 1956','Official Languages Act / Three-language formula','Panchayati Raj','Emergency 1975-77','Coalition Politics'],
+   more:['Decentralisation','Governor','Hindi / Hindustani','Jawaharlal Nehru','Constituent Assembly','Planning & Five Year Plans','Mandal Commission','Political Parties','Indian National Congress','Janata Party / Janata Dal','Chief Minister / State Government','Nation-state']}
+};
+var THEMES_B={
+ eco:{name:'Ecosystem → Biodiversity → Conservation',
+   tour:['Ecosystem','Food chain','Trophic level','Energy flow','Ecological succession','Biodiversity','Biodiversity hotspots','Extinction','Threatened species','Ex situ conservation','National parks','Biosphere reserves'],
+   more:['Primary productivity','Carbon cycle','Nitrogen cycle','Carrying capacity','Niche','Keystone species','Invasive species','Endemic species','Species diversity','Sacred groves','Wildlife sanctuaries','Mangroves','Wetlands','Coral reefs']},
+ cli:{name:'Climate, Pollution and Energy',
+   tour:['Greenhouse effect','Global warming','Climate change','Ozone depletion','Air pollution','Water pollution','Eutrophication','Biomagnification','Fossil fuels','Renewable energy','Solar energy','Sustainable development'],
+   more:['Acid rain','El Niño','Monsoon','Wind energy','Hydropower','Biogas and biomass','Waste management','Recycling','Natural resources','Water conservation','Soil erosion','Deforestation']},
+ gen:{name:'Genes → Biotechnology → Health',
+   tour:['Cell','DNA','Gene','Genetic code','Mutation','Recombinant DNA technology','Restriction enzymes','PCR','Transgenic organisms','Bt cotton','Stem cells','Vaccines'],
+   more:['RNA','Chromosomes','Heredity','Evolution','Gene therapy','CRISPR','Biotechnology','Antibiotics','Immunity','Viruses','Bacteria','Cancer','AIDS/HIV','Insulin']},
+ spc:{name:'Space, Defence and Frontier Tech',
+   tour:['ISRO','Satellites','Launch vehicles','Orbits','Chandrayaan','Mangalyaan','Gaganyaan','DRDO','Missiles','Nuclear energy','Quantum technology','Artificial intelligence'],
+   more:['GPS and NavIC','Remote sensing and GIS','Cryogenic engine','Space debris','Defence technology','Semiconductors','Supercomputers','Robotics','Nanotechnology','Batteries and EVs','Fuel cells and hydrogen','Blockchain']}
+};
+var THEMES_S={
+ fnd:{name:"Foundations: Society, Structure and Culture",
+   tour:["Sociology", "Sociological imagination", "Social structure", "Social groups", "Status and role", "Social control", "Culture", "Socialisation", "Norms and values", "Cultural diversity", "Social institutions", "Social order"],
+   more:["Individual and society", "Agencies of socialisation", "Ethnocentrism", "Research methods", "Survey", "Interview", "Observation", "Sampling"]},
+ thk:{name:"Thinkers: Marx, Durkheim, Weber and Indian Sociologists",
+   tour:["Karl Marx", "Emile Durkheim", "Max Weber", "Class struggle", "Division of labour", "Social fact", "Collective conscience", "Protestant ethic", "Bureaucracy", "G.S. Ghurye", "M.N. Srinivas", "A.R. Desai"],
+   more:["Alienation", "Capitalism", "Ideal type", "Functionalism", "Conflict perspective", "D.P. Mukerji", "Andre Beteille", "Louis Dumont"]},
+ inq:{name:"Caste, Class and Inequality",
+   tour:["Social stratification", "Social inequality", "Caste", "Class", "Jajmani system", "Untouchability", "Scheduled Castes", "Scheduled Tribes", "Other Backward Classes", "Reservation", "Sanskritisation", "Social exclusion"],
+   more:["Hierarchy and purity", "Social justice", "Dominant caste", "Dowry", "Gender", "Disability", "Social mobility", "Slavery"]},
+ ins:{name:"Family, Kinship, Marriage and Religion",
+   tour:["Family", "Kinship", "Marriage", "Joint family", "Nuclear family", "Patriarchy", "Matriliny", "Religion", "Secularism", "Education", "Hindu marriage", "Dowry"],
+   more:["Gender", "Women's movements", "Violence against women", "Child sex ratio", "Sex ratio", "Tradition and modernity", "Communalism", "Minorities"]},
+ chg:{name:"Change, Globalisation, Media and Movements",
+   tour:["Social change", "Modernisation", "Westernisation", "Industrialisation", "Globalisation", "Liberalisation", "Transnational corporations", "Mass media", "Television", "Social movements", "Peasant movements", "Environmental movements"],
+   more:["Dalit movement", "Tribal movements", "Workers' movements", "Information technology", "Outsourcing and BPO", "Rural development", "Social development", "Planning"]},
+ pop:{name:"Population, Villages and Development",
+   tour:["Demography", "Population growth", "Birth rate and death rate", "Fertility and mortality", "Age structure", "Sex ratio", "Census", "Population policy", "Urbanisation", "Rural society", "Agrarian structure", "Green Revolution"],
+   more:["Migration", "Poverty", "Panchayati Raj", "Village studies", "Weekly markets", "Zamindari", "Malthus", "Rural development"]}};
+var THEMES_C={
+ agr:{name:'Agriculture → Irrigation → Food security',
+   tour:['Agriculture','Cropping seasons','Major crops','Cash and fibre crops','Irrigation','Multipurpose river projects','Green Revolution','Agricultural credit','Agricultural marketing','Food security','Cooperatives','Land reforms'],
+   more:['Soils','Soil types of India','Water resources and conservation','Horticulture','Livestock and fishing','Rural banking and microfinance','Sustainable agriculture and organic farming','Famine and hunger']},
+ clm:{name:'Climate, Monsoon and Disasters',
+   tour:['Insolation and heat budget','Atmospheric pressure','Winds','Jet streams','Monsoon','El Nino and La Nina','Cyclones','Precipitation','Climate of India','Global warming and climate change','Disasters','Sustainable development and environment'],
+   more:['Temperature distribution','Air masses and fronts','Koppen climate classification','Thunderstorms and tornadoes','Drainage systems','Himalayan rivers','Peninsular rivers','Natural vegetation']},
+ eco:{name:'National Income → Money → Reforms',
+   tour:['Gross Domestic Product','Sectors of the economy','Poverty','Unemployment','Money','Reserve Bank of India','Inflation','Budget and fiscal policy','Taxes','Balance of payments','Globalisation','Liberalisation and 1991 reforms'],
+   more:['Planning and Five Year Plans','Mixed economy','Banking','Foreign exchange and exchange rate','Foreign trade','Human development','Poverty alleviation programmes','Public and private sector']},
+ ind:{name:'Resources, Industry, Transport and Trade',
+   tour:['Resources','Minerals and mining','Energy resources','Industries','Iron and steel industry','Textile industry','Industrial location factors','Transport','Ports and shipping','International trade','World Trade Organisation','Infrastructure'],
+   more:['Golden Quadrilateral','Information technology industry','Industrial pollution and control','Industrial policy','Trade policy and import substitution','Tourism','Communication and media','Digital economy']},
+ pop:{name:'Population → Settlements → Human development',
+   tour:['Population distribution and density','Population growth and change','Demographic transition','Birth rate and death rate','Sex ratio and age structure','Literacy','Migration','Urbanisation','Settlements','Human development','Education','Health'],
+   more:['Population policy','Population composition','Gender and economy','Child labour and workforce','Rural-urban linkage','Human geography','Employment generation','Regional disparities']}
+};
+var STORE={miss:{}};
+function loadStore(){STORE={miss:{}}; try{var rw=localStorage.getItem(G.store); if(rw) STORE=JSON.parse(rw)}catch(e){}}
+function saveStore(){try{localStorage.setItem(G.store,JSON.stringify(STORE))}catch(e){}}
+var curTheme='ca', TOUR={i:0}, QZ={q:null,done:true,n:0,ok:0,streak:0,queue:[]}, LK={q:null,done:true,n:0,ok:0};
+function L2(l){var e=findByLabel(l); return e&&e.total?e.id:null}
+function resolveThemes(){Object.keys(THEMES).forEach(function(k){var T=THEMES[k]; T.tourIds=T.tour.map(L2).filter(function(x){return x!==null}); T.ids=T.tourIds.concat(T.more.map(L2).filter(function(x){return x!==null}));
+  T.set={}; T.ids.forEach(function(i){T.set[i]=1})})}
+function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t}return a}
+function maskText(t,spans){var m=spans.slice().sort(function(a,b){return a[0]-b[0]}),out='',pos=0; m.forEach(function(x){if(x[0]<pos)return; out+=esc(t.slice(pos,x[0]))+'<span class="blank">_____</span>'; pos=x[1]}); return out+esc(t.slice(pos))}
+function bestSnip(e,dom){var best=null; D.books.forEach(function(b){if(b.dom!==dom)return; var v=e.books[b.id]; if(v&&v.snips.length&&(!best||v.pages>best.v.pages)) best={b:b,v:v}}); return best}
+
+function initLearn(){
+  resolveThemes();
+  var MODES=[['explore','Explore'],['tour','Guided tour'],['quiz','Find the node'],['link','Missing link'],['revise','Revise']];
+  $('umodes').innerHTML='<span class="meta" style="align-self:center">Mode:</span>'+MODES.map(function(m){return '<button class="chip" data-m="'+m[0]+'" aria-pressed="'+(m[0]==='explore')+'">'+m[1]+'</button>'}).join('');
+  $('uthemes').innerHTML='<span class="meta" style="align-self:center">Theme:</span>'+Object.keys(THEMES).map(function(k){return '<button class="chip" data-th="'+k+'" aria-pressed="'+(k===curTheme)+'">'+THEMES[k].name+'</button>'}).join('');
+  $('umodes').onclick=function(ev){var b=ev.target.closest('[data-m]'); if(b) setMode(b.dataset.m)};
+  $('uthemes').onclick=function(ev){var b=ev.target.closest('[data-th]'); if(!b) return; curTheme=b.dataset.th; this.querySelectorAll('button[data-th]').forEach(function(x){x.setAttribute('aria-pressed',x===b)}); setMode(mode,true)};
+  $('uhard').onclick=function(){hard=!hard;this.setAttribute('aria-pressed',hard)};
+}
+function themeView(){ if(!uTheme) return; var ids=Object.keys(uTheme).map(Number), c=[0,0,0]; ids.forEach(function(i){c[0]+=E[i].x;c[1]+=E[i].y;c[2]+=E[i].z}); c=c.map(function(v){return v/ids.length}); fly={f:tgt.slice(),to:c,zf:zoom,zt:1.35,t0:performance.now()} }
+function setMode(m){
+  mode=m; QZ.revise=(m==='revise'); sel=null; MK={}; onPick=null; fly={f:tgt.slice(),to:[0,0,0],zf:zoom,zt:1,t0:performance.now()};
+  document.querySelectorAll('#umodes [data-m]').forEach(function(x){x.setAttribute('aria-pressed',x.dataset.m===m)});
+  $('utypes').hidden=$('udom').hidden=(m!=='explore'); $('uthemes').hidden=(m==='explore'||m==='revise'); $('uhard').hidden=!(m==='quiz'); if(m!=='quiz'){hard=false;$('uhard').setAttribute('aria-pressed',false)}
+  if(m==='explore'){uTheme=null; upanel(); return}
+  if(m==='revise'){uTheme={}; Object.keys(THEMES).forEach(function(k){THEMES[k].ids.forEach(function(i){uTheme[i]=1})})} else uTheme=THEMES[curTheme].set;
+  if(m!=='tour') themeView();
+  if(m==='tour') {TOUR.i=0; tourStep(0)}
+  else if(m==='quiz'){QZ.n=0;QZ.ok=0;QZ.streak=0;QZ.queue=quizQueue(THEMES[curTheme].ids,false); nextQuiz()}
+  else if(m==='link'){LK.n=0;LK.ok=0; nextLink()}
+  else if(m==='revise'){QZ.n=0;QZ.ok=0;QZ.streak=0;QZ.queue=quizQueue(Object.keys(STORE.miss).map(Number),true); nextQuiz()}
+}
+/* ----- tour ----- */
+function tourStep(i){
+  var T=THEMES[curTheme], ids=T.tourIds, id=ids[i], e=E[id]; TOUR.i=i; sel=id; MK={}; 
+  fly={f:tgt.slice(),to:[e.x,e.y,e.z],zf:zoom,zt:1.7,t0:performance.now()}; $('usearch').value=e.label;
+  var h='<div class="step">'+esc(T.name)+' · step '+(i+1)+' of '+ids.length+'</div><div class="bar"><i style="width:'+(100*(i+1)/ids.length)+'%"></i></div>';
+  h+='<div class="eh"><h2 style="font:700 22px var(--disp);margin:0">'+esc(e.label)+'</h2><span class="badge">'+TL[e.type]+'</span></div><div class="meta" style="margin:6px 0 10px"><span class="H">'+esc(NA)+' '+e.hist+'</span> · <span class="P">'+esc(NB)+' '+e.pol+'</span> pages</div>';
+  ['H','P'].forEach(function(dom){var b=bestSnip(e,dom); if(!b) return; var s=b.v.snips[0];
+    h+='<blockquote><span class="'+dom+' meta">'+(dom==='H'?'In '+NA:'In '+NB)+' · '+esc(b.b.label)+' · Class '+b.b.cls+'</span><br>'+hl(s[1],[[s[2],'m']])+'<span class="rc">PDF p.'+s[0]+'</span></blockquote>'});
+  if(i<ids.length-1){ var nx=ids[i+1], p=route(id,nx,true);
+    h+='<div class="meta" style="margin-top:12px">Next up: <b style="color:var(--ink)">'+esc(E[nx].label)+'</b>'+(p?' · '+p.length+' hop'+(p.length>1?'s':'')+' away':'')+'</div>';
+    if(p) p.slice(0,2).forEach(function(hp){h+=hopHTML(hp[2],hp[0])});
+  } else h+='<p class="note" style="margin-top:14px">Tour finished. Switch to <b>Find the node</b> to test yourself on this theme.</p>';
+  h+='<div class="row"><button class="btn ghost" id="tb"'+(i===0?' disabled':'')+'>Back</button>'+(i<ids.length-1?'<button class="btn" id="tn">Next</button>':'<button class="btn" id="tq">Quiz me on this theme</button>')+'</div>';
+  $('upanel').innerHTML=h; $('upanel').scrollTop=0;
+  if($('tb')) $('tb').onclick=function(){tourStep(i-1)}; if($('tn')) $('tn').onclick=function(){tourStep(i+1)}; if($('tq')) $('tq').onclick=function(){setMode('quiz')};
+}
+/* ----- quiz ----- */
+function quizQueue(ids,missOnly){
+  var qs=[]; ids.forEach(function(id){var e=E[id]; if(!e) return;
+    D.books.forEach(function(b){var v=e.books[b.id]; if(!v||b.coach) return; v.snips.forEach(function(s){ if(s[2].length&&s[1].length>70&&s[1].length<330) qs.push({id:id,b:b,page:s[0],text:s[1],spans:s[2]})})})});
+  // one question per node first (random snippet), so every node comes up before repeats
+  var by={}; shuffle(qs).forEach(function(q){(by[q.id]=by[q.id]||[]).push(q)});
+  var first=Object.keys(by).map(function(k){return by[k][0]});
+  first=shuffle(first);
+  if(missOnly) return first; return first;
+}
+function scoreBar(n,ok,extra){return '<div class="score"><span>Score <b>'+ok+'/'+n+'</b></span>'+(extra||'')+'</div>'}
+function nextQuiz(){
+  MK={}; sel=null; themeView(); var q=QZ.queue.shift();
+  if(!q){ var msg=QZ.revise?(Object.keys(STORE.miss).length?'That was the last one in the pile.':'Nothing to revise yet. Play Find the node first, and anything you miss lands here.'):'You have seen every node in this theme.';
+    $('upanel').innerHTML=scoreBar(QZ.n,QZ.ok)+'<h2 style="font:700 20px var(--disp);margin:6px 0">'+msg+'</h2><div class="row"><button class="btn" id="qa">'+(QZ.revise?'Back to Find the node':'Play again')+'</button></div>';
+    $('qa').onclick=function(){ if(QZ.revise) setMode('quiz'); else setMode('quiz') }; onPick=null; return }
+  QZ.q=q; QZ.done=false; QZ.hint=false; onPick=answerQuiz;
+  var h=scoreBar(QZ.n,QZ.ok,'<span>Streak <b>'+QZ.streak+'</b></span>'+(QZ.revise?'<span>Revising missed ones</span>':'<span>'+esc(THEMES[curTheme].name)+'</span>'));
+  h+='<div class="meta">Which node is this passage about?</div><div class="q">'+maskText(q.text,q.spans)+'</div><div class="meta">From a <span class="'+q.b.dom+'">'+(q.b.dom==='H'?NA:NB)+'</span> source, '+clsLabel(q.b.cls)+'. Click the node in the 3D space, or type it in the search box.</div>';
+  h+='<div class="row"><button class="btn ghost" id="qh">Hint</button><button class="btn ghost" id="qs">Skip</button></div><div id="qfb"></div>';
+  $('upanel').innerHTML=h; $('upanel').scrollTop=0;
+  $('qh').onclick=function(){ if(QZ.hint) return; QZ.hint=true; var e=E[q.id]; $('qfb').innerHTML='<p class="note" style="margin-top:10px">Hint: it is a <b>'+TL[e.type].toLowerCase().replace(/s$/,'')+'</b> whose name starts with “'+esc(e.label.charAt(0))+'”, and it appears in '+Object.keys(e.books).length+' books.</p>'};
+  $('qs').onclick=function(){ QZ.done=true; QZ.queue.push(q); nextQuiz() };
+}
+function answerQuiz(id){
+  if(QZ.done) return; QZ.done=true; var q=QZ.q, ok=(id===q.id); QZ.n++; 
+  if(ok){QZ.ok++;QZ.streak++;MK[id]='#6fe3a0'; var m=STORE.miss[q.id]; if(m){m.r=(m.r||0)+1; if(m.r>=2) delete STORE.miss[q.id]}}
+  else {QZ.streak=0;MK[id]='#ff6b6b';MK[q.id]='#6fe3a0'; STORE.miss[q.id]={r:0,t:Date.now()}}
+  saveStore(); sel=q.id; var e=E[q.id]; fly={f:tgt.slice(),to:[e.x,e.y,e.z],zf:zoom,zt:Math.max(zoom,1.5),t0:performance.now()};
+  var h='<div class="'+(ok?'good':'bad')+'" style="font:700 18px var(--disp);margin:8px 0">'+(ok?'Correct':'Not quite')+(ok?'':'. You picked '+esc(E[id].label))+'</div>';
+  h+='<div class="meta">The answer is <b style="color:var(--ink)">'+esc(e.label)+'</b></div><blockquote style="margin-top:8px">'+hl(q.text,[[q.spans,'m']])+'<span class="rc">'+esc(rcTag(q.b.id,q.page))+'</span></blockquote>';
+  if(!ok){var ed=null; ADJ[q.id].forEach(function(n){if(n[0]===id) ed=n[1]}); h+= ed? '<p class="note">Your pick and the answer do appear together in the books, so the confusion is understandable. See the Link Finder for the passages.</p>' : ''; h+='<p class="note">Saved to Revise. It comes back until you get it right twice.</p>'}
+  h+='<div class="row"><button class="btn" id="qn">Next question</button></div>';
+  $('qfb').innerHTML=h; $('upanel').scrollTop=$('upanel').scrollHeight; $('qn').onclick=nextQuiz;
+  var sb=$('upanel').querySelector('.score'); if(sb) sb.innerHTML='<span>Score <b>'+QZ.ok+'/'+QZ.n+'</b></span><span>Streak <b>'+QZ.streak+'</b></span>';
+}
+/* ----- missing link ----- */
+function edgeBetween(a,b){var r=null; ADJ[a].forEach(function(n){if(n[0]===b) r=n[1]}); return r}
+function nextLink(){
+  MK={}; sel=null; themeView(); var set=uTheme, ids=Object.keys(set).map(Number), tries=0, pick=null;
+  while(tries++<400&&!pick){ var x=ids[Math.floor(Math.random()*ids.length)]; if(E[x].total<3) continue;
+    var nb=ADJ[x].filter(function(n){return set[n[0]]&&E[n[0]].total>=2}).map(function(n){return n[0]}); if(nb.length<2) continue;
+    var A=nb[Math.floor(Math.random()*nb.length)], B=nb[Math.floor(Math.random()*nb.length)]; if(A===B||edgeBetween(A,B)) continue;
+    var valid=ids.filter(function(m){return m!==A&&m!==B&&edgeBetween(A,m)&&edgeBetween(m,B)});
+    pick={A:A,B:B,X:x,valid:valid} }
+  var h;
+  if(!pick){ $('upanel').innerHTML='<p class="note">Could not build a link question for this theme.</p>'; onPick=null; return }
+  LK.q=pick; LK.done=false; onPick=answerLink; MK[pick.A]='#f2a65a'; MK[pick.B]='#4fd1e8';
+  h=scoreBar(LK.n,LK.ok,'<span>'+esc(THEMES[curTheme].name)+'</span>');
+  h+='<div class="meta">Which node sits between these two?</div><div class="q"><b style="color:var(--hist)">'+esc(E[pick.A].label)+'</b> ↔ <b style="color:var(--pol)">'+esc(E[pick.B].label)+'</b></div><div class="meta">The books never mention these two together directly, but one node in this theme appears with both. Click it, or type it in the search box. '+pick.valid.length+' node'+(pick.valid.length>1?'s fit':' fits')+'.</div>';
+  h+='<div class="row"><button class="btn ghost" id="ls">Skip</button></div><div id="lfb"></div>'; $('upanel').innerHTML=h; $('upanel').scrollTop=0;
+  $('ls').onclick=function(){LK.done=true;nextLink()};
+}
+function answerLink(id){
+  if(LK.done) return; var q=LK.q; if(id===q.A||id===q.B){return}
+  LK.done=true; LK.n++; var ok=q.valid.indexOf(id)>-1; if(ok) LK.ok++; MK[id]=ok?'#6fe3a0':'#ff6b6b';
+  var show=ok?id:q.X; if(!ok) MK[q.X]='#6fe3a0'; sel=show; var e=E[show]; fly={f:tgt.slice(),to:[e.x,e.y,e.z],zf:zoom,zt:Math.max(zoom,1.4),t0:performance.now()};
+  var h='<div class="'+(ok?'good':'bad')+'" style="font:700 18px var(--disp);margin:8px 0">'+(ok?'Correct':'Not quite')+(ok?'':'. '+esc(E[id].label)+' does not connect both')+'</div>';
+  h+='<div class="meta">Here is the chain through <b style="color:var(--ink)">'+esc(E[show].label)+'</b>:</div>'+hopHTML(edgeBetween(q.A,show),q.A)+hopHTML(edgeBetween(show,q.B),show);
+  var oth=q.valid.filter(function(m){return m!==show}); if(oth.length) h+='<p class="note">Also valid: '+oth.slice(0,6).map(function(m){return esc(E[m].label)}).join(', ')+'.</p>';
+  h+='<div class="row"><button class="btn" id="ln">Next link</button></div>'; $('lfb').innerHTML=h; $('upanel').scrollTop=$('upanel').scrollHeight; $('ln').onclick=nextLink;
+  var sb=$('upanel').querySelector('.score'); if(sb) sb.innerHTML='<span>Score <b>'+LK.ok+'/'+LK.n+'</b></span>';
+}
+
+function drawU(){ if(!cv||$('universe').hidden) return; resize(); if(!running){running=true;frame()} }
+function initUniverse(){
+  cv=$('cv'); ctx=cv.getContext('2d'); upanel(); initLearn();
+  D.ents.slice().sort(function(a,b){return b.total-a.total}).slice(0,26).forEach(function(e){topSet[e.id]=1});
+  $('dl2').innerHTML=D.ents.filter(function(e){return e.total>0}).map(function(e){return '<option value="'+esc(e.label)+'">'}).join('');
+  var th='<button class="chip" data-t="all" aria-pressed="true">All types</button>'; TYPES.forEach(function(t){th+='<button class="chip" data-t="'+t+'" aria-pressed="false">'+TL[t]+'</button>'}); $('utypes').innerHTML=th;
+  $('utypes').onclick=function(ev){var b=ev.target.closest('button'); if(!b)return; uType=b.dataset.t; this.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-pressed',x===b)})};
+  $('udom').onclick=function(ev){var b=ev.target.closest('button'); if(!b)return; uDom=b.dataset.d; this.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-pressed',x===b)})};
+  function goNode(e){ if(!e||!e.total) return; if(onPick) onPick(e.id); else flyTo(e.id) }
+  $('usearch').onchange=function(){goNode(findByLabel(this.value))};
+  $('usearch').onkeydown=function(ev){if(ev.key==='Enter'){goNode(findByLabel(this.value))}};
+  $('uauto').onclick=function(){auto=!auto;this.setAttribute('aria-pressed',auto)};
+  $('ureset').onclick=function(){sel=null;yaw=.5;pitch=.28;fly={f:tgt.slice(),to:[0,0,0],zf:zoom,zt:1,t0:performance.now()};$('usearch').value='';upanel()};
+  $('uzin').onclick=function(){zoom=Math.min(6,zoom*1.3)}; $('uzout').onclick=function(){zoom=Math.max(.5,zoom/1.3)};
+  window.addEventListener('resize',function(){if(!$('universe').hidden)resize()});
+  var tip=$('tip'); if(UBOUND) return; UBOUND=1;
+  cv.addEventListener('pointerdown',function(ev){ptrs[ev.pointerId]=[ev.clientX,ev.clientY]; cv.setPointerCapture(ev.pointerId); dragging=true;moved=false;lastP=[ev.clientX,ev.clientY]; fly=null;
+    var k=Object.keys(ptrs); if(k.length===2){pinch0=Math.hypot(ptrs[k[0]][0]-ptrs[k[1]][0],ptrs[k[0]][1]-ptrs[k[1]][1])}});
+  cv.addEventListener('pointermove',function(ev){
+    var r=cv.getBoundingClientRect(), mx=ev.clientX-r.left, my=ev.clientY-r.top;
+    if(ptrs[ev.pointerId]) ptrs[ev.pointerId]=[ev.clientX,ev.clientY];
+    var k=Object.keys(ptrs);
+    if(k.length===2){var d=Math.hypot(ptrs[k[0]][0]-ptrs[k[1]][0],ptrs[k[0]][1]-ptrs[k[1]][1]); if(pinch0){zoom=Math.max(.5,Math.min(6,zoom*d/pinch0))} pinch0=d; moved=true; return}
+    if(dragging){var dx=ev.clientX-lastP[0],dy=ev.clientY-lastP[1]; if(Math.abs(dx)+Math.abs(dy)>2)moved=true; yaw+=dx*.006; pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.006)); lastP=[ev.clientX,ev.clientY]; return}
+    var h=pickAt(mx,my); hov=h;
+    if(h!==null&&!hard){tip.style.display='block';tip.style.left=(mx+14)+'px';tip.style.top=(my+14)+'px';tip.textContent=E[h].label+' · '+E[h].total+' pages'} else tip.style.display='none';
+  });
+  function up(ev){ var r=cv.getBoundingClientRect(); var was=Object.keys(ptrs).length; delete ptrs[ev.pointerId]; pinch0=0;
+    if(!Object.keys(ptrs).length){dragging=false; if(!moved&&was===1){var h=pickAt(ev.clientX-r.left,ev.clientY-r.top); if(h!==null){ if(onPick) onPick(h); else flyTo(h) } else if(!onPick){sel=null;upanel()}}} }
+  cv.addEventListener('pointerup',up); cv.addEventListener('pointercancel',function(ev){delete ptrs[ev.pointerId];dragging=false;pinch0=0});
+  cv.addEventListener('pointerleave',function(){hov=null;tip.style.display='none'});
+  cv.addEventListener('wheel',function(ev){ev.preventDefault(); zoom=Math.max(.5,Math.min(6,zoom*(ev.deltaY<0?1.12:1/1.12)))},{passive:false});
+}
+})();
+</script>
+</body>
+</html>
